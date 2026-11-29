@@ -1,1 +1,67 @@
-# kripto-tarama
+# Kripto Tarama · Bulut
+
+Tarayıcıdaki `kripto-analiz.html` sayfasının motorunu **GitHub Actions** üzerinde her 15 dakikada bir çalıştırır.
+Top 10 coinin long/short kurulumlarını hesaplar, eşiği geçenler için **sanal işlem** açıp sonucunu takip eder,
+sonuçları **GitHub Pages** üzerindeki panelde gösterir. Bilgisayarının açık olması gerekmez; panel telefondan da açılır.
+
+Herkese açık (public) repoda GitHub Actions ve GitHub Pages ücretsizdir.
+
+## Kurulum (bir kez, ~10 dakika)
+
+### 1. Repoyu oluştur
+1. github.com → sağ üst **+** → **New repository**
+2. Ad: `kripto-tarama` · **Public** seç · **Create repository**
+3. **uploading an existing file** bağlantısına tıkla, bu klasörün **içindekileri** sürükleyip bırak → **Commit changes**
+
+> macOS'ta `.github` klasörü gizli görünebilir. Yüklemeden sonra repoda `.github/workflows/tarama.yml` yoksa:
+> **Add file → Create new file** → ad kutusuna `.github/workflows/tarama.yml` yaz → dosyanın içeriğini yapıştır → **Commit**.
+
+### 2. CoinGecko ücretsiz anahtarı (önerilir)
+Anahtarsız istekler GitHub'ın paylaşımlı sunucularında sık sık sınıra takılır.
+1. coingecko.com → hesap aç → **Developer Dashboard** → **Demo** planı → **Add New Key**
+2. Repoda **Settings → Secrets and variables → Actions → New repository secret**
+   - Name: `COINGECKO_API_KEY` · Secret: anahtarın (`CG-…`)
+
+Kullanım: ayda ~6.500 istek (Demo plan sınırı 10.000). Mumlar 2 saatte bir yenilenir, aradaki taramalarda anlık fiyat işlenir.
+
+### 3. Yazma izni
+**Settings → Actions → General → Workflow permissions → Read and write permissions → Save**
+
+### 4. Paneli yayınla
+**Settings → Pages → Source: Deploy from a branch → Branch: `main`, klasör: `/docs` → Save**
+Birkaç dakika sonra adres: `https://KULLANICI-ADIN.github.io/kripto-tarama/`
+
+### 5. İlk taramayı başlat
+**Actions** sekmesi → (istenirse "I understand… enable") → **kripto-tarama** → **Run workflow**.
+Bir-iki dakika sonra panelde veri görünür. Sonrasında her 15 dakikada kendiliğinden çalışır.
+
+## İsteğe bağlı ayarlar
+
+**Telegram bildirimi** (HAZIR sinyali, sanal işlem açıldı/kapandı):
+1. Telegram'da **@BotFather** → `/newbot` → verdiği **token**'ı al
+2. Botuna bir mesaj yaz, sonra tarayıcıda aç: `https://api.telegram.org/bot<TOKEN>/getUpdates` → `"chat":{"id": …}` sayısını al
+3. Repo secret olarak ekle: `TELEGRAM_BOT_TOKEN` ve `TELEGRAM_CHAT_ID`
+
+**Kayıt eşiği**: **Settings → Secrets and variables → Actions → Variables → New variable**
+`PAPER_THR` = `1` (varsayılan, sadece 4/4 HAZIR) veya `0.75` (YAKIN dahil, daha çok örnek).
+
+## Bilmen gerekenler
+- **Zamanlama tam değildir.** GitHub yoğunken zamanlanmış işleri 5-20 dk geciktirebilir; panelde "tarama gecikmiş" uyarısı çıkar.
+- **60 gün kuralı.** GitHub, etkinlik olmayan public repolarda zamanlanmış işleri durdurabilir. Bot her taramada commit attığı için
+  bu genelde sorun olmaz; durursa Actions sekmesinden tekrar etkinleştir.
+- **Repo herkese açıktır.** İçinde yalnızca tarama sonuçları ve sanal işlemler var; anahtarlar "secret" olarak gizli tutulur.
+- **Sonuçlar 4 saatlik mumlarla hesaplanır.** Stop ve hedef aynı mumda görülürse STOP sayılır. Komisyon, fonlama ve kayma dahil değildir.
+- **Anlamlı değerlendirme için 30-50 kapanmış işlem** gerekir.
+- **Yatırım tavsiyesi değildir.** Bu bir kurallar kontrol listesinin sanal testidir.
+
+## Dosyalar
+```
+engine.js                      analiz motoru (kripto-analiz.html ile AYNI kod)
+run.js                         tarama + sanal işlem + Telegram
+.github/workflows/tarama.yml   15 dakikalık zamanlama
+docs/index.html                panel (GitHub Pages)
+docs/canli.html                canlı analiz sayfası (tarayıcıda çalışır, sesli uyarılar)
+docs/data/                     latest.json, paper.json, ohlc-cache.json (bot yazar)
+```
+
+Yerelde denemek için (Node 20+): `COINGECKO_API_KEY=CG-xxx node run.js`

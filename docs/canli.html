@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kripto Analiz Terminali</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f3f4f6; --surface-1: #ffffff; --surface-2: #f7f7f8;
+    --border: #e3e4e8; --grid: #ececef;
+    --text-primary: #17181c; --text-secondary: #6b6e76;
+    --series-1: #257de0; --band-fill: rgba(37,125,224,0.10); --band-line: #84b9f3; --signal: #f47230;
+    --pos: #257de0; --neg: #ec4647; --ref: #9c9c9c;
+    --good: #0a7d24; --warn: #a86b00; --bad: #c62828;
+    --long: #0a8a3a; --short: #d23b3b; --long-bg: rgba(10,138,58,.09); --short-bg: rgba(210,59,59,.08);
+    --chip: #eeeff2; --bar: #17181c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface-0: #0e0f12; --surface-1: #17181c; --surface-2: #1d1f24;
+      --border: #2a2c33; --grid: #23252b;
+      --text-primary: #eceef2; --text-secondary: #9a9ea8;
+      --series-1: #338ced; --band-fill: rgba(51,140,237,0.14); --band-line: #1b64be; --signal: #e76624;
+      --pos: #338ced; --neg: #eb6263; --ref: #6b6b6b;
+      --good: #3cc35a; --warn: #e0a526; --bad: #f06a6a;
+      --long: #36c26a; --short: #f06a6a; --long-bg: rgba(54,194,106,.12); --short-bg: rgba(240,106,106,.12);
+      --chip: #23252b; --bar: #0b0c0f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+         font: 14.5px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .num { font-variant-numeric: tabular-nums; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border); }
+
+  /* üst çubuk */
+  .topbar { position: sticky; top: 0; z-index: 20; background: var(--bar); color: #eceef2; border-bottom: 1px solid #000; }
+  .topbar .in { max-width: 1480px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .brand { font-weight: 700; letter-spacing: .02em; font-size: 15px; margin-right: 6px; white-space: nowrap; }
+  .brand small { color: #9a9ea8; font-weight: 500; margin-left: 6px; }
+  .topbar form { display: flex; gap: 8px; align-items: center; }
+  .topbar input[type=text] { font: inherit; font-size: 15px; font-weight: 600; padding: 7px 12px; width: 130px; border: 1px solid #33363e; border-radius: 8px;
+         background: #17181c; color: #eceef2; text-transform: uppercase; }
+  .topbar input[type=text]:focus { outline: 2px solid #338ced; outline-offset: 0; }
+  .go { padding: 7px 16px; font-weight: 600; background: #2f7fe0; color: #fff; border-color: transparent; }
+  .go:disabled { opacity: .55; cursor: wait; }
+  .tb-ctl { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-left: auto; font-size: 13px; color: #b9bcc4; }
+  .tb-ctl select { font: inherit; padding: 5px 8px; border-radius: 7px; border: 1px solid #33363e; background: #17181c; color: #eceef2; }
+  .tb-ctl label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .tb-ctl .chip { background: #23252b; color: #eceef2; border-color: #33363e; padding: 5px 10px; font-size: 12.5px; }
+  .live { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #6b6e76; }
+  .live.on .dot { background: #36c26a; animation: pulse 2s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  .layout { max-width: 1480px; margin: 0 auto; padding: 16px 20px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+  .status { min-height: 20px; color: var(--text-secondary); font-size: 13px; margin-bottom: 6px; }
+  .status.err { color: var(--bad); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 2px; }
+  .card h3 { font-size: 14px; margin: 14px 0 4px; }
+  .hint { color: var(--text-secondary); font-size: 12.5px; margin: 0 0 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 > .card { margin-bottom: 0; }
+
+  .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 14px; }
+  @media (max-width: 1250px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+  .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 11px 13px; }
+  .tile .k { color: var(--text-secondary); font-size: 12px; }
+  .tile .v { font-size: 21px; font-weight: 650; margin-top: 1px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .d { font-size: 12.5px; margin-top: 1px; color: var(--text-secondary); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; }
+  .badge.good { color: var(--good); } .badge.warn { color: var(--warn); } .badge.bad { color: var(--bad); } .badge.neutral { color: var(--text-secondary); }
+
+  /* plan */
+  .plan-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 10px 0 12px; }
+  .tab { border: 0; border-radius: 0; background: var(--surface-2); color: var(--text-secondary); padding: 8px 16px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  .tab + .tab { border-left: 1px solid var(--border); }
+  .tab.on.long { background: var(--long-bg); color: var(--long); box-shadow: inset 0 -2px 0 var(--long); }
+  .tab.on.short { background: var(--short-bg); color: var(--short); box-shadow: inset 0 -2px 0 var(--short); }
+  .tab .st { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-weight: 650; font-size: 13px; border: 1.5px solid currentColor; }
+  .pill.ready { color: var(--good); } .pill.wait { color: var(--warn); } .pill.avoid { color: var(--bad); }
+  .dirtag { font-weight: 750; letter-spacing: .03em; }
+  .dirtag.long { color: var(--long); } .dirtag.short { color: var(--short); }
+  .levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  @media (max-width: 760px) { .levels { grid-template-columns: repeat(2, 1fr); } }
+  .lv { border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; background: var(--surface-2); }
+  .lv .k { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+  .lv .k i { width: 14px; height: 0; border-top: 2px dashed; display: inline-block; }
+  .lv .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .lv .d { font-size: 12px; color: var(--text-secondary); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  ul.check { list-style: none; padding: 0; margin: 4px 0 0; }
+  ul.check li { padding: 4px 0 4px 24px; position: relative; border-bottom: 1px solid var(--grid); font-size: 13.5px; }
+  ul.check li::before { position: absolute; left: 2px; top: 4px; font-weight: 700; }
+  ul.check li.ok::before { content: "✓"; color: var(--good); }
+  ul.check li.no::before { content: "○"; color: var(--warn); }
+  ul.check li.hit::before { content: "✕"; color: var(--bad); }
+  ul.check li.clear::before { content: "–"; color: var(--text-secondary); }
+  ul.check li small { color: var(--text-secondary); display: block; font-size: 12px; }
+  .sizer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13.5px; margin-top: 12px; color: var(--text-secondary); }
+  .sizer input { font: inherit; width: 84px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-1); color: var(--text-primary); }
+  .sizer b { color: var(--text-primary); }
+  .alt { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 13.5px; }
+  .track { margin-top: 12px; padding: 10px 12px; border: 1.5px dashed var(--series-1); border-radius: 10px; font-size: 13.5px; }
+  .track h3 { margin: 0 0 4px; }
+  .btn2 { padding: 6px 12px; font-size: 13px; font-weight: 600; background: var(--chip); color: var(--text-primary); }
+  .btn2.primary { background: var(--series-1); color: #fff; border-color: transparent; }
+  .disclaimer { color: var(--text-secondary); font-size: 12px; margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+
+  /* grafikler */
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); margin: 0 0 4px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .legend i.box { height: 10px; }
+  .chartbox { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+         font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.14); white-space: nowrap; display: none; z-index: 5; font-variant-numeric: tabular-nums; }
+  .report h3:first-of-type { margin-top: 6px; }
+  .report p { margin: 0 0 6px; }
+  .verdict { font-size: 16px; font-weight: 650; margin: 4px 0 6px; }
+  details summary { cursor: pointer; color: var(--text-secondary); font-size: 13.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  th, td { padding: 3px 7px; text-align: right; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  .tablewrap { max-height: 340px; overflow: auto; }
+  #out { display: none; }
+
+  /* izleme listesi */
+  aside { position: sticky; top: 66px; max-height: calc(100vh - 82px); overflow: auto; }
+  @media (max-width: 1100px) { aside { position: static; max-height: none; } }
+  aside .card { padding: 14px 14px 8px; }
+  .wl-ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 8px; }
+  .wl-ctl select { font: inherit; padding: 4px 6px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); }
+  .wl-ctl .btn2 { padding: 4px 10px; font-size: 12.5px; }
+  .wl-prog { height: 3px; background: var(--grid); border-radius: 2px; overflow: hidden; margin-bottom: 6px; }
+  .wl-prog i { display: block; height: 100%; width: 0; background: var(--series-1); transition: width .3s; }
+  .wl-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 2px 8px; padding: 8px 6px; border-bottom: 1px solid var(--grid); cursor: pointer; border-radius: 8px; }
+  .wl-row:hover { background: var(--surface-2); }
+  .wl-row.cur { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--series-1); }
+  .wl-row .rk { color: var(--text-secondary); font-size: 12px; grid-row: span 2; padding-top: 2px; }
+  .wl-row .nm { font-weight: 700; }
+  .wl-row .nm small { color: var(--text-secondary); font-weight: 500; margin-left: 4px; }
+  .wl-row .px { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .wl-row .px small { display: block; font-size: 12px; }
+  .up { color: var(--good); } .dn { color: var(--bad); }
+  .sigs { grid-column: 2 / 4; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 3px; }
+  .sig { border: 1px solid var(--border); border-radius: 7px; padding: 3px 7px; font-size: 11.5px; display: flex; flex-direction: column; gap: 3px; }
+  .sig .h { display: flex; justify-content: space-between; font-weight: 700; }
+  .sig.long .h .d { color: var(--long); } .sig.short .h .d { color: var(--short); }
+  .sig .meter { height: 4px; background: var(--grid); border-radius: 2px; overflow: hidden; }
+  .sig .meter i { display: block; height: 100%; }
+  .sig.long .meter i { background: var(--long); } .sig.short .meter i { background: var(--short); }
+  .sig.ready { border-color: currentColor; } .sig.long.ready { color: var(--long); background: var(--long-bg); } .sig.short.ready { color: var(--short); background: var(--short-bg); }
+  .sig.avoid { opacity: .55; }
+  .sig .s { color: var(--text-secondary); font-weight: 600; }
+  .sig.ready .s { color: inherit; }
+  .wl-note { font-size: 11.5px; color: var(--text-secondary); margin: 8px 2px 4px; }
+
+  .perf-mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .perf-mini div { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+  .perf-mini b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .perf-mini span { font-size: 11.5px; color: var(--text-secondary); }
+  /* bildirimler */
+  #toasts { position: fixed; top: 64px; right: 16px; z-index: 50; display: flex; flex-direction: column; gap: 10px; width: min(370px, calc(100vw - 32px)); }
+  .toast { background: var(--surface-1); border: 1px solid var(--border); border-left: 6px solid var(--series-1); border-radius: 12px; padding: 11px 34px 11px 13px;
+           box-shadow: 0 10px 30px rgba(0,0,0,.25); position: relative; animation: slide .25s ease-out; font-size: 13.5px; }
+  .toast.entry { border-left-color: var(--series-1); } .toast.target { border-left-color: var(--good); } .toast.stop { border-left-color: var(--bad); } .toast.near { border-left-color: var(--warn); }
+  .toast .tt { display: block; font-size: 14.5px; font-weight: 700; margin-bottom: 2px; }
+  .toast .x { position: absolute; top: 5px; right: 7px; border: 0; background: none; color: var(--text-secondary); font-size: 18px; padding: 2px 6px; }
+  .toast small { color: var(--text-secondary); }
+  @keyframes slide { from { transform: translateX(30px); opacity: 0; } }
+  #log { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; max-height: 200px; overflow: auto; }
+  #log li { padding: 4px 0; border-bottom: 1px solid var(--grid); }
+  #log li span { color: var(--text-secondary); font-variant-numeric: tabular-nums; margin-right: 8px; }
+</style>
+</head>
+<body>
+<div id="toasts" aria-live="assertive"></div>
+
+<header class="topbar"><div class="in">
+  <div class="brand">KRİPTO ANALİZ TERMİNALİ<small>4s · 30 gün · CoinGecko</small></div>
+  <form id="f" autocomplete="off">
+    <input id="sym" type="text" value="BTC" placeholder="BTC" aria-label="Kripto sembolü">
+    <button class="go" id="go" type="submit">Analiz et</button>
+  </form>
+  <div class="tb-ctl">
+    <label>Grafik güncelleme
+      <select id="every" aria-label="Seçili coin güncelleme aralığı">
+        <option value="0">Kapalı</option><option value="5">5 dk</option><option value="10">10 dk</option>
+        <option value="15">15 dk</option><option value="30">30 dk</option><option value="60">60 dk</option>
+      </select></label>
+    <span class="live" id="live"><span class="dot"></span><span id="liveTxt">kapalı</span></span>
+    <label><input type="checkbox" id="sound" checked> Ses</label>
+    <button class="chip" type="button" id="testBeep">Sesi dene</button>
+    <button class="chip" type="button" id="keyBtn" title="CoinGecko Demo API anahtarı (isteğe bağlı)">🔑 API</button>
+  </div>
+</div></header>
+
+<div class="layout">
+  <main>
+    <div class="status" id="status" role="status"></div>
+    <div id="out">
+      <div class="tiles" id="tiles"></div>
+      <div class="card" id="plan"></div>
+
+      <div class="card">
+        <h2 id="priceTitle">Fiyat ve Bollinger bantları</h2>
+        <div class="legend"><span><i style="background:var(--series-1)"></i>Kapanış (4s)</span><span><i class="box" style="background:var(--band-fill);border:1px solid var(--band-line)"></i>Bollinger 20/2</span><span>kesikli: seçili plan seviyeleri</span></div>
+        <div class="chartbox" id="cPrice"></div>
+      </div>
+
+      <div class="card">
+        <h2>RSI (14)</h2>
+        <p class="hint">30 altı aşırı satım, 70 üstü aşırı alım</p>
+        <div class="chartbox" id="cRsi"></div>
+      </div>
+      <div class="card">
+        <h2>Bollinger bant genişliği</h2>
+        <p class="hint">Bandın fiyata oranı (%). Düşük = sıkışma</p>
+        <div class="chartbox" id="cWidth"></div>
+      </div>
+      <div class="card">
+        <h2>MACD (12, 26, 9)</h2>
+        <div class="legend"><span><i style="background:var(--series-1)"></i>MACD</span><span><i style="background:var(--signal)"></i>Sinyal</span><span><i class="box" style="background:var(--pos)"></i>Histogram +</span><span><i class="box" style="background:var(--neg)"></i>Histogram −</span></div>
+        <div class="chartbox" id="cMacd"></div>
+      </div>
+
+      <div class="card report" id="report"></div>
+
+      <div class="card">
+        <h2>Uyarı geçmişi</h2>
+        <ul id="log"><li><span>–</span>Henüz uyarı yok.</li></ul>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary>Veri tablosu (tüm mumlar)</summary>
+          <div class="tablewrap"><table id="tbl"></table></div>
+        </details>
+      </div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="card">
+      <h2>Top 10 tarama — long / short</h2>
+      <p class="hint">Piyasa değerine göre ilk 10 (stabil ve sarılı coinler hariç)</p>
+      <div class="wl-ctl">
+        <label>Tarama <select id="scanEvery" aria-label="Tarama aralığı"><option value="0">Kapalı</option><option value="15">15 dk</option><option value="30">30 dk</option><option value="60">60 dk</option></select></label>
+        <label>Sırala <select id="wlSort" aria-label="Sıralama"><option value="cap">Piyasa değeri</option><option value="best">En güçlü kurulum</option></select></label>
+        <button class="btn2" type="button" id="scanNow">Şimdi tara</button>
+      </div>
+      <div class="wl-prog"><i id="wlProg"></i></div>
+      <div id="wlInfo" class="hint">Henüz taranmadı.</div>
+      <div id="wl"></div>
+      <p class="wl-note">Yüzde = kurulumun giriş koşullarından kaçının şu an sağlandığı. <b>Olasılık değildir.</b> HAZIR: tüm koşullar sağlandı · YAKIN: %75+ · ENGEL: girilmemesi gereken bir durum var. Satıra tıkla → detaylı analiz.</p>
+    </div>
+    <div class="card">
+      <h2>Sinyal performansı (sanal işlemler)</h2>
+      <p class="hint">Eşiği geçen kurulumlar "girilmiş" sayılır ve sonucu izlenir</p>
+      <div class="wl-ctl">
+        <label>Kayıt eşiği <select id="paperThr" aria-label="Kayıt eşiği"><option value="1">≥ %80 (4/4 · HAZIR)</option><option value="0.75">≥ %75 (3/4 · YAKIN dahil)</option><option value="0">Kapalı</option></select></label>
+      </div>
+      <div id="perfMini" class="perf-mini"></div>
+      <button class="btn2 primary" type="button" id="perfOpen" style="width:100%;margin:6px 0 8px">📊 Performans tablosunu aç (ayrı pencere)</button>
+    </div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+const API = "https://api.coingecko.com/api/v3";
+const KNOWN = { BTC:"bitcoin", ETH:"ethereum", SOL:"solana", XRP:"ripple", BNB:"binancecoin",
+  ADA:"cardano", DOGE:"dogecoin", AVAX:"avalanche-2", DOT:"polkadot", LINK:"chainlink",
+  TRX:"tron", TON:"the-open-network", LTC:"litecoin", MATIC:"matic-network", POL:"polygon-ecosystem-token",
+  SHIB:"shiba-inu", UNI:"uniswap", ATOM:"cosmos", NEAR:"near", APT:"aptos", ARB:"arbitrum",
+  OP:"optimism", SUI:"sui", PEPE:"pepe", USDT:"tether", USDC:"usd-coin", XLM:"stellar", BCH:"bitcoin-cash",
+  FET:"fetch-ai", RNDR:"render-token", RENDER:"render-token", INJ:"injective-protocol", HBAR:"hedera-hashgraph" };
+const WARMUP = 33;           // MACD sinyalinin oturması için atlanan ilk mumlar
+
+const $ = id => document.getElementById(id);
+const fmt = (x, d) => {
+  if (x == null || !isFinite(x)) return "–";
+  if (x === 0 && d == null) d = 2;
+  if (d == null) d = Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 1 ? 2 : Math.abs(x) >= 0.01 ? 4 : 8;
+  return x.toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d });
+};
+const usd = x => "$" + fmt(x);
+const pct = (x, d = 1) => (x > 0 ? "+" : "") + fmt(x, d) + "%";
+const dt = ms => new Date(ms).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const dshort = ms => new Date(ms).toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "2-digit", month: "short" });
+
+/* ---------- veri ---------- */
+/* CoinGecko ücretsiz katman: istekleri en az 2,5 sn arayla sıraya koy.
+   Sınır aşılınca gelen 429 cevabında CORS başlığı olmadığı için tarayıcı bunu
+   "bağlantı hatası" olarak görür; bu yüzden ağ hatası da yeniden denenir. */
+let LASTREQ = 0;
+const CG_KEY = () => { try { return (localStorage.getItem("kta_cgkey") || "").trim(); } catch (e) { return ""; } };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function getJSON(url, retries = 0) {
+  const key = CG_KEY(), REQ_GAP = key ? 800 : 2500;   // anahtarsız ~5 istek/dk (paylaşımlı IP), Demo anahtarla 30+ istek/dk
+  if (key) url += (url.includes("?") ? "&" : "?") + "x_cg_demo_api_key=" + encodeURIComponent(key);
+  const now = Date.now(), at = Math.max(now, LASTREQ + REQ_GAP); LASTREQ = at;
+  if (at > now) await wait(at - now);
+  let r;
+  try { r = await fetch(url, { headers: { Accept: "application/json" } }); }
+  catch (e) {
+    if (retries > 0) { LASTREQ = Date.now() + 30000; await wait(30000); return getJSON(url.replace(/[?&]x_cg_demo_api_key=[^&]*/, ""), retries - 1); }
+    throw new Error("CoinGecko'ya ulaşılamadı (büyük ihtimalle istek sınırı; ya da internet).");
+  }
+  if (r.status === 429 && retries > 0) { LASTREQ = Date.now() + 30000; await wait(30000); return getJSON(url.replace(/[?&]x_cg_demo_api_key=[^&]*/, ""), retries - 1); }
+  if ((r.status === 401 || r.status === 403) && key) throw new Error("CoinGecko anahtarı geçersiz görünüyor (HTTP " + r.status + "). Üst çubuktaki 🔑 düğmesinden kontrol et.");
+  if (r.status === 429) throw new Error("CoinGecko istek sınırı aşıldı. Bir dakika bekleyip tekrar dene.");
+  if (r.status === 404) throw new Error("Coin bulunamadı.");
+  if (!r.ok) throw new Error("CoinGecko hata verdi (HTTP " + r.status + ").");
+  return r.json();
+}
+async function resolveId(sym) {
+  const s = sym.trim().toUpperCase();
+  if (KNOWN[s]) return { id: KNOWN[s], name: s };
+  const j = await getJSON(API + "/search?query=" + encodeURIComponent(s));
+  const coins = (j.coins || []).filter(c => (c.symbol || "").toUpperCase() === s);
+  coins.sort((a, b) => (a.market_cap_rank || 1e9) - (b.market_cap_rank || 1e9));
+  if (!coins.length) throw new Error("“" + s + "” sembolüyle bir coin bulunamadı.");
+  return { id: coins[0].id, name: coins[0].name };
+}
+
+/* ---------- indikatörler (pandas_ta ile aynı formüller) ---------- */
+function ema(a, span) { const k = 2 / (span + 1); const o = []; a.forEach((v, i) => o.push(i ? o[i-1] + k * (v - o[i-1]) : v)); return o; }
+function rma(a, n) { const k = 1 / n; const o = []; let prev = null;
+  a.forEach(v => { if (v == null) { o.push(null); return; } prev = prev == null ? v : prev + k * (v - prev); o.push(prev); }); return o; }
+function compute(c) {
+  const close = c.map(x => x.c), high = c.map(x => x.h), low = c.map(x => x.l), n = c.length;
+  const up = [null], dn = [null];
+  for (let i = 1; i < n; i++) { const d = close[i] - close[i-1]; up.push(Math.max(d, 0)); dn.push(Math.max(-d, 0)); }
+  const ru = rma(up, 14), rd = rma(dn, 14);
+  const rsi = ru.map((u, i) => u == null ? null : rd[i] === 0 ? 100 : 100 - 100 / (1 + u / rd[i]));
+  const e12 = ema(close, 12), e26 = ema(close, 26), e20 = ema(close, 20), e50 = ema(close, 50);
+  const macd = e12.map((v, i) => v - e26[i]);
+  const sig = ema(macd, 9);
+  const hist = macd.map((v, i) => v - sig[i]);
+  const tr = close.map((v, i) => i ? Math.max(high[i] - low[i], Math.abs(high[i] - close[i-1]), Math.abs(low[i] - close[i-1])) : high[i] - low[i]);
+  const atr = rma(tr, 14);
+  const bl = [], bm = [], bu = [], bw = [], bp = [];
+  for (let i = 0; i < n; i++) {
+    if (i < 19) { bl.push(null); bm.push(null); bu.push(null); bw.push(null); bp.push(null); continue; }
+    const w = close.slice(i - 19, i + 1), m = w.reduce((a, b) => a + b, 0) / 20;
+    const sd = Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / 19);
+    bl.push(m - 2 * sd); bm.push(m); bu.push(m + 2 * sd);
+    bw.push((4 * sd) / m * 100); bp.push(sd ? (close[i] - (m - 2 * sd)) / (4 * sd) : 0.5);
+  }
+  const nz = (a, k) => a.map((v, i) => i < k ? null : v);   // pandas_ta gibi ısınma dönemini boş bırak
+  const RSI = nz(rsi, 14), MACD = nz(macd, 25), SIG = nz(sig, 33), HIST = nz(hist, 33), ATR = nz(atr, 13);
+  return c.map((x, i) => ({ t: x.t, o: x.o, h: x.h, l: x.l, c: x.c, rsi: RSI[i], macd: MACD[i], sig: SIG[i], hist: HIST[i],
+    atr: ATR[i], e20: i < 19 ? null : e20[i], e50: i < 49 ? null : e50[i], bl: bl[i], bm: bm[i], bu: bu[i], bw: bw[i], bp: bp[i] }));
+}
+function dailyStats(prices) {
+  const p = prices.map(x => x[1]);
+  const r = []; for (let i = 1; i < p.length; i++) r.push(Math.log(p[i] / p[i-1]));
+  const mean = r.reduce((a, b) => a + b, 0) / r.length;
+  const sd = Math.sqrt(r.reduce((a, b) => a + (b - mean) ** 2, 0) / (r.length - 1));
+  let peak = p[0], mdd = 0, peakT = prices[0][0], ddPeak = peakT, ddTrough = peakT;
+  prices.forEach(([t, v]) => { if (v > peak) { peak = v; peakT = t; } const d = v / peak - 1; if (d < mdd) { mdd = d; ddPeak = peakT; ddTrough = t; } });
+  return { ret: (p[p.length-1] / p[0] - 1) * 100, vol: sd * Math.sqrt(365) * 100,
+           sharpe: sd ? mean / sd * Math.sqrt(365) : 0, mdd: mdd * 100, ddPeak, ddTrough };
+}
+
+/* ---------- grafikler ---------- */
+const W = 1000, PADL = 64, PADR = 14, PADT = 10, PADB = 26;
+let rows = [], view = [], charts = [], PLAN = null;
+function scaleX(i) { return PADL + (W - PADL - PADR) * (i / Math.max(view.length - 1, 1)); }
+function niceTicks(min, max, count = 4) {
+  const span = max - min || 1, step0 = span / count, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || step0;
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toPrecision(12)); return out;
+}
+function path(vals, sy) { let d = "", pen = false;
+  vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + scaleX(i).toFixed(1) + "," + sy(v).toFixed(1); pen = true; }); return d; }
+function frame(H, min, max, fmtY, refs = []) {
+  const sy = v => PADT + (H - PADT - PADB) * (1 - (v - min) / (max - min || 1));
+  let g = "";
+  niceTicks(min, max).forEach(v => { const y = sy(v).toFixed(1);
+    g += `<line x1="${PADL}" x2="${W - PADR}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>` +
+         `<text x="${PADL - 8}" y="${+y + 4}" text-anchor="end">${fmtY(v)}</text>`; });
+  refs.forEach(r => { const y = sy(r.v).toFixed(1);
+    g += `<line x1="${PADL}" x2="${W - PADR}" y1="${y}" y2="${y}" stroke="var(--ref)" stroke-width="1" stroke-dasharray="4 4"/>` +
+         (r.label ? `<text x="${W - PADR}" y="${+y - 4}" text-anchor="end">${r.label}</text>` : ""); });
+  const step = Math.ceil(view.length / 6);
+  for (let i = 0; i < view.length; i += step) g += `<text x="${scaleX(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${dshort(view[i].t)}</text>`;
+  return { sy, g };
+}
+function mount(el, H, inner, tipFn) {
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${inner}<line class="xh" y1="${PADT}" y2="${H - PADB}" stroke="var(--text-secondary)" stroke-width="1" opacity="0" />` +
+    `<rect x="${PADL}" y="0" width="${W - PADL - PADR}" height="${H}" fill="transparent" class="hit"/></svg><div class="tip"></div>`;
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), xh = el.querySelector(".xh");
+  const ch = { el, svg, tip, xh, tipFn };
+  const move = ev => { const r = svg.getBoundingClientRect(), x = (ev.clientX - r.left) * W / r.width;
+    const i = Math.round((x - PADL) / (W - PADL - PADR) * (view.length - 1)); showAll(Math.max(0, Math.min(view.length - 1, i)), ch, ev); };
+  svg.addEventListener("mousemove", move);
+  svg.addEventListener("mouseleave", () => charts.forEach(c => { c.tip.style.display = "none"; c.xh.setAttribute("opacity", 0); }));
+  charts.push(ch);
+}
+function showAll(i, src, ev) {
+  charts.forEach(c => { const x = scaleX(i).toFixed(1); c.xh.setAttribute("x1", x); c.xh.setAttribute("x2", x); c.xh.setAttribute("opacity", .5);
+    if (c !== src) { c.tip.style.display = "none"; return; }
+    c.tip.innerHTML = c.tipFn(view[i]); c.tip.style.display = "block";
+    const box = c.el.getBoundingClientRect(), px = ev.clientX - box.left, py = ev.clientY - box.top;
+    const tw = c.tip.offsetWidth; c.tip.style.left = (px + 14 + tw > box.width ? px - tw - 14 : px + 14) + "px"; c.tip.style.top = Math.max(0, py - 50) + "px"; });
+}
+function drawCharts(name) {
+  charts = [];
+  const shortY = v => v === 0 ? "0" : Math.abs(v) >= 1000 ? fmt(v / 1000, Math.abs(v) >= 10000 ? 0 : 1) + "k" : fmt(v);
+  // fiyat
+  { const H = 300, vals = view.flatMap(r => [r.c, r.bl, r.bu]).filter(v => v != null);
+    const lvls = PLAN ? (trackLines(CUR_SYM) || PLAN[ACTIVE_DIR].lines) : []; lvls.forEach(l => vals.push(l.v));
+    let mn = Math.min(...vals), mx = Math.max(...vals); const pad = (mx - mn) * 0.05; mn -= pad; mx += pad;
+    const { sy, g } = frame(H, mn, mx, shortY);
+    const first = view.findIndex(r => r.bu != null);
+    let band = "";
+    if (first >= 0) { const top = view.slice(first).map((r, k) => `${scaleX(first + k).toFixed(1)},${sy(r.bu).toFixed(1)}`);
+      const bot = view.slice(first).map((r, k) => `${scaleX(first + k).toFixed(1)},${sy(r.bl).toFixed(1)}`).reverse();
+      band = `<polygon points="${top.concat(bot).join(" ")}" fill="var(--band-fill)"/>`; }
+    const inner = g + band +
+      `<path d="${path(view.map(r => r.bu), sy)}" fill="none" stroke="var(--band-line)" stroke-width="1"/>` +
+      `<path d="${path(view.map(r => r.bl), sy)}" fill="none" stroke="var(--band-line)" stroke-width="1"/>` +
+      `<path d="${path(view.map(r => r.bm), sy)}" fill="none" stroke="var(--band-line)" stroke-width="1" stroke-dasharray="3 3"/>` +
+      `<path d="${path(view.map(r => r.c), sy)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>` +
+      (() => { const ls = lvls.map(l => ({ ...l, y: sy(l.v), ty: sy(l.v) + 4 })).sort((a, b) => a.y - b.y);
+        for (let k = 1; k < ls.length; k++) if (ls[k].ty - ls[k-1].ty < 14) ls[k].ty = ls[k-1].ty + 14;
+        return ls.map(l => `<line x1="${PADL}" x2="${W - PADR - 120}" y1="${l.y.toFixed(1)}" y2="${l.y.toFixed(1)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="6 4"/>` +
+          `<line x1="${W - PADR - 120}" x2="${W - PADR - 112}" y1="${l.y.toFixed(1)}" y2="${(l.ty - 4).toFixed(1)}" stroke="${l.color}" stroke-width="1"/>` +
+          `<text x="${W - PADR - 108}" y="${l.ty.toFixed(1)}" text-anchor="start" style="fill:${l.color};font-weight:600;paint-order:stroke;stroke:var(--surface-1);stroke-width:4px;stroke-linejoin:round">${l.label} ${usd(l.v)}</text>`).join(""); })() +
+      `<circle cx="${scaleX(view.length - 1)}" cy="${sy(view[view.length-1].c)}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`;
+    mount($("cPrice"), H, inner, r => `<b>${dt(r.t)}</b><br>Kapanış ${usd(r.c)}<br>Yüksek ${usd(r.h)} · Düşük ${usd(r.l)}` +
+      (r.bu != null ? `<br>Bant ${usd(r.bl)} – ${usd(r.bu)}` : "")); }
+  // RSI
+  { const H = 170, { sy, g } = frame(H, 0, 100, v => fmt(v, 0), [{ v: 70, label: "70 aşırı alım" }, { v: 30, label: "30 aşırı satım" }]);
+    const inner = g + `<rect x="${PADL}" y="${sy(30)}" width="${W - PADL - PADR}" height="${sy(0) - sy(30)}" fill="var(--neg)" opacity=".06"/>` +
+      `<path d="${path(view.map(r => r.rsi), sy)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>`;
+    mount($("cRsi"), H, inner, r => `<b>${dt(r.t)}</b><br>RSI ${fmt(r.rsi, 1)}`); }
+  // MACD
+  { const H = 190, vals = view.flatMap(r => [r.macd, r.sig, r.hist]);
+    let m = Math.max(...vals.map(Math.abs)) * 1.08; const { sy, g } = frame(H, -m, m, shortY, [{ v: 0 }]);
+    const bw = Math.max(1, (W - PADL - PADR) / view.length - 1.5);
+    let bars = ""; view.forEach((r, i) => { if (r.hist == null) return; const y0 = sy(0), y1 = sy(r.hist);
+      bars += `<rect x="${(scaleX(i) - bw / 2).toFixed(1)}" y="${Math.min(y0, y1).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0.5, Math.abs(y1 - y0)).toFixed(1)}" fill="${r.hist >= 0 ? "var(--pos)" : "var(--neg)"}" opacity=".55" rx="1"/>`; });
+    const inner = g + bars + `<path d="${path(view.map(r => r.macd), sy)}" fill="none" stroke="var(--series-1)" stroke-width="2"/>` +
+      `<path d="${path(view.map(r => r.sig), sy)}" fill="none" stroke="var(--signal)" stroke-width="2"/>`;
+    mount($("cMacd"), H, inner, r => `<b>${dt(r.t)}</b><br>MACD ${fmt(r.macd, 2)}<br>Sinyal ${fmt(r.sig, 2)}<br>Histogram ${fmt(r.hist, 2)}`); }
+  // bant genişliği
+  { const H = 160, vals = view.map(r => r.bw).filter(v => v != null);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    const { sy, g } = frame(H, 0, Math.max(...vals) * 1.1, v => fmt(v, 1) + "%", [{ v: mean, label: "ortalama " + fmt(mean, 1) + "%" }]);
+    const inner = g + `<path d="${path(view.map(r => r.bw), sy)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>`;
+    mount($("cWidth"), H, inner, r => `<b>${dt(r.t)}</b><br>Bant genişliği ${fmt(r.bw, 2)}%<br>ATR ${usd(r.atr)}`); }
+}
+
+
+
+/* ================= MANTIK MOTORU (LONG + SHORT) =================
+   Girdi: hesaplanmış 4s mumlar. Her yön için piyasa rejimine uyan kurulumu seçer,
+   giriş / stop / hedef seviyelerini, beklenecek koşulları ve engelleyici durumları üretir.
+   Long ve short kuralları birbirinin ayna görüntüsüdür. */
+function ctxOf(rows) {
+  const n = rows.length, L = rows[n - 1], P = rows[n - 2], v = rows.slice(WARMUP);
+  const last = k => rows.slice(-k);
+  const minL = k => Math.min(...last(k).map(r => r.l)), maxH = k => Math.max(...last(k).map(r => r.h));
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const atr = L.atr, atrPct = atr / L.c * 100, atrMean = avg(v.map(r => r.atr / r.c * 100));
+  const widths = v.map(r => r.bw), narrower = widths.filter(w => w > L.bw).length / widths.length * 100;
+  const C = { rows, n, L, P, atr, atrPct, atrMean, narrower, squeeze: narrower >= 85,
+    lo12: minL(12), hi12: maxH(12), lo30: minL(30), hi30: maxH(30),
+    rsiMin6: Math.min(...last(6).map(r => r.rsi)), rsiMax6: Math.max(...last(6).map(r => r.rsi)),
+    histUp: L.hist > P.hist, macdAbove: L.macd > L.sig,
+    loIdx12: last(12).findIndex(r => r.l === minL(12)), hiIdx12: last(12).findIndex(r => r.h === maxH(12)) };
+  if (L.e50 != null && L.c < L.e50 && L.e20 < L.e50 && L.macd < 0) C.regime = { key: "down", label: "Düşüş trendi", txt: `Fiyat 50 EMA'nın (${usd(L.e50)}) altında, 20 EMA 50 EMA'nın altında, MACD sıfırın altında.` };
+  else if (L.e50 != null && L.c > L.e50 && L.e20 > L.e50 && L.macd > 0) C.regime = { key: "up", label: "Yükseliş trendi", txt: `Fiyat 50 EMA'nın (${usd(L.e50)}) üstünde, 20 EMA 50 EMA'nın üstünde, MACD sıfırın üstünde.` };
+  else C.regime = { key: "range", label: "Yatay / geçiş", txt: "Ortalamalar ve MACD aynı yönü göstermiyor; belirgin trend yok." };
+  if (C.squeeze) C.regime.txt += ` Volatilite sıkışmış (bant, pencerenin %${fmt(narrower, 0)}'inden dar).`;
+  return C;
+}
+const req = (txt, met, note) => ({ txt, met: !!met, note });
+
+function longSetup(C) {
+  const { L, atr } = C;
+  if (C.rsiMin6 < 30 || L.bp < 0)
+    return { key: "oversold", name: "Aşırı satım dönüşü", entry: Math.max(L.c, L.bl), stop: C.lo12 - 0.5 * atr, t1: L.bm, t2: L.bu,
+      why: `RSI son 24 saatte ${fmt(C.rsiMin6, 1)}'e kadar indi${L.bp < 0 ? " ve fiyat alt bandın altına sarktı" : ""}. Trende karşı kısa bir tepki yükselişi hedeflenir.`,
+      entryNote: "RSI 30 üstüne kapanış + fiyat banda dönüş",
+      need: [ req("RSI 30'un üstünde kapanış", L.rsi > 30, `şimdi ${fmt(L.rsi, 1)}`),
+              req("Fiyat alt bandın içine dönmüş", L.c > L.bl, `alt bant ${usd(L.bl)}`),
+              req("MACD histogramı yükseliyor", C.histUp, `histogram ${fmt(L.hist, 2)}`),
+              req("Son mum yeşil", L.c > L.o, L.c > L.o ? "yeşil" : "kırmızı") ] };
+  if (C.squeeze) { const entry = L.bu, stop = Math.min(L.bm, entry - 1.5 * atr) - 0.25 * atr, R = entry - stop;
+    return { key: "squeezeUp", name: "Sıkışma kırılımı (yukarı)", entry, stop, t1: entry + 1.5 * R, t2: Math.max(entry + 3 * R, C.hi30),
+      why: `Bant dönemin en dar diliminde. Yukarı kırılım teyit edilmeden girilmez.${C.regime.key === "down" ? " Genel trend aşağı: yukarı kırılım daha düşük ihtimalli kabul edilmeli." : ""}`,
+      entryNote: "4s mum üst bandın üstünde kapanınca",
+      need: [ req("4s kapanış üst bandın üstünde", L.c > L.bu, `üst bant ${usd(L.bu)}, fiyat ${usd(L.c)}`),
+              req("RSI 50'nin üstünde", L.rsi > 50, `şimdi ${fmt(L.rsi, 1)}`),
+              req("MACD sinyalin üstünde", C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+              req("Kırılım mumu ATR'den büyük", (L.h - L.l) > atr, `mum ${usd(L.h - L.l)} / ATR ${usd(atr)}`) ] }; }
+  if (C.regime.key === "up") { const entry = Math.max(L.bm, L.e20), stop = Math.min(entry - 0.75 * atr, Math.max(L.e50 - 0.25 * atr, entry - 2 * atr)), R = entry - stop;
+    return { key: "pullbackUp", name: "Trend içi geri çekilme alımı", entry, stop, t1: Math.max(C.hi30, entry + 1.5 * R), t2: entry + 3 * R,
+      why: "Yükseliş trendinde en düşük riskli giriş, bant ortası / 20 EMA'ya geri çekilmedir; tepeden kovalanmaz.",
+      entryNote: "fiyat bant ortası / 20 EMA'ya çekilip dönünce",
+      need: [ req("Fiyat bant ortası / 20 EMA bölgesinde", Math.abs(L.c - entry) <= 0.75 * atr, `bölge ${usd(entry)}, fiyat ${usd(L.c)}`),
+              req("RSI 40–60 arası (soğumuş)", L.rsi >= 40 && L.rsi <= 60, `şimdi ${fmt(L.rsi, 1)}`),
+              req("MACD histogramı yeniden yükseliyor", C.histUp, `histogram ${fmt(L.hist, 2)}`),
+              req("Fiyat 50 EMA'nın üstünde", L.c > L.e50, `50 EMA ${usd(L.e50)}`) ] }; }
+  if (C.regime.key === "down") { const lvl = Math.max(L.bm, L.e20);
+    return { key: "reclaimUp", name: "Düşüş trendinde dip teyidi", entry: lvl, stop: C.lo12 - 0.5 * atr, t1: Math.max(L.bu, L.e50 || L.bu), t2: C.hi30,
+      why: "Trend aşağıyken dipten almak düşen bıçağı tutmaktır. Önce kısa ortalamanın geri alınması ve MACD'nin yukarı kesmesi beklenir.",
+      entryNote: "bant ortası ve 20 EMA üstünde 4s kapanış",
+      need: [ req("4s kapanış bant ortası ve 20 EMA üstünde", L.c > lvl, `seviye ${usd(lvl)}, fiyat ${usd(L.c)}`),
+              req("MACD sinyali yukarı kesmiş", C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+              req("RSI 50'nin üstünde", L.rsi > 50, `şimdi ${fmt(L.rsi, 1)}`),
+              req("Son 6 mumda yeni dip yok", C.loIdx12 < 6, `son dip ${usd(C.lo12)}`) ] }; }
+  return { key: "rangeLow", name: "Yatayda bant altından alım", entry: L.bl + 0.25 * (L.bu - L.bl), stop: C.lo30 - 0.5 * atr, t1: L.bm, t2: L.bu,
+    why: "Belirgin trend yok. Yatayda alım bandın alt çeyreğinde düşünülür.", entryNote: "bandın alt çeyreğinde tutunma",
+    need: [ req("Fiyat bandın alt çeyreğinde", L.bp <= 0.3, `bant içi %${fmt(L.bp * 100, 0)}`),
+            req("RSI 45'in altında", L.rsi < 45, `şimdi ${fmt(L.rsi, 1)}`),
+            req("MACD histogramı yükseliyor", C.histUp, `histogram ${fmt(L.hist, 2)}`),
+            req("30 mumluk dip korunuyor", L.l > C.lo30, `dip ${usd(C.lo30)}`) ] };
+}
+
+function shortSetup(C) {
+  const { L, atr } = C;
+  if (C.rsiMax6 > 70 || L.bp > 1)
+    return { key: "overbought", name: "Aşırı alım dönüşü", entry: Math.min(L.c, L.bu), stop: C.hi12 + 0.5 * atr, t1: L.bm, t2: L.bl,
+      why: `RSI son 24 saatte ${fmt(C.rsiMax6, 1)}'e kadar çıktı${L.bp > 1 ? " ve fiyat üst bandın üstüne taştı" : ""}. Trende karşı kısa bir geri çekilme hedeflenir.`,
+      entryNote: "RSI 70 altına kapanış + fiyat banda dönüş",
+      need: [ req("RSI 70'in altında kapanış", L.rsi < 70, `şimdi ${fmt(L.rsi, 1)}`),
+              req("Fiyat üst bandın içine dönmüş", L.c < L.bu, `üst bant ${usd(L.bu)}`),
+              req("MACD histogramı düşüyor", !C.histUp, `histogram ${fmt(L.hist, 2)}`),
+              req("Son mum kırmızı", L.c < L.o, L.c < L.o ? "kırmızı" : "yeşil") ] };
+  if (C.squeeze) { const entry = L.bl, stop = Math.max(L.bm, entry + 1.5 * atr) + 0.25 * atr, R = stop - entry;
+    return { key: "squeezeDn", name: "Sıkışma kırılımı (aşağı)", entry, stop, t1: entry - 1.5 * R, t2: Math.min(entry - 3 * R, C.lo30),
+      why: `Bant dönemin en dar diliminde. Aşağı kırılım teyit edilmeden girilmez.${C.regime.key === "up" ? " Genel trend yukarı: aşağı kırılım daha düşük ihtimalli kabul edilmeli." : ""}`,
+      entryNote: "4s mum alt bandın altında kapanınca",
+      need: [ req("4s kapanış alt bandın altında", L.c < L.bl, `alt bant ${usd(L.bl)}, fiyat ${usd(L.c)}`),
+              req("RSI 50'nin altında", L.rsi < 50, `şimdi ${fmt(L.rsi, 1)}`),
+              req("MACD sinyalin altında", !C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+              req("Kırılım mumu ATR'den büyük", (L.h - L.l) > atr, `mum ${usd(L.h - L.l)} / ATR ${usd(atr)}`) ] }; }
+  if (C.regime.key === "down") { const entry = Math.min(L.bm, L.e20), stop = Math.max(entry + 0.75 * atr, Math.min(L.e50 + 0.25 * atr, entry + 2 * atr)), R = stop - entry;
+    return { key: "pullbackDn", name: "Trend içi tepki satışı", entry, stop, t1: Math.min(C.lo30, entry - 1.5 * R), t2: entry - 3 * R,
+      why: "Düşüş trendinde en düşük riskli short, bant ortası / 20 EMA'ya tepki yükselişidir; dipten short kovalanmaz.",
+      entryNote: "fiyat bant ortası / 20 EMA'ya yükselip dönünce",
+      need: [ req("Fiyat bant ortası / 20 EMA bölgesinde", Math.abs(L.c - entry) <= 0.75 * atr, `bölge ${usd(entry)}, fiyat ${usd(L.c)}`),
+              req("RSI 40–60 arası", L.rsi >= 40 && L.rsi <= 60, `şimdi ${fmt(L.rsi, 1)}`),
+              req("MACD histogramı yeniden düşüyor", !C.histUp, `histogram ${fmt(L.hist, 2)}`),
+              req("Fiyat 50 EMA'nın altında", L.c < L.e50, `50 EMA ${usd(L.e50)}`) ] }; }
+  if (C.regime.key === "up") { const lvl = Math.min(L.bm, L.e20);
+    return { key: "topDn", name: "Yükseliş trendinde tepe teyidi", entry: lvl, stop: C.hi12 + 0.5 * atr, t1: Math.min(L.bl, L.e50 || L.bl), t2: C.lo30,
+      why: "Trend yukarıyken tepeden short açmak trene karşı koşmaktır. Önce kısa ortalamanın kaybedilmesi ve MACD'nin aşağı kesmesi beklenir.",
+      entryNote: "bant ortası ve 20 EMA altında 4s kapanış",
+      need: [ req("4s kapanış bant ortası ve 20 EMA altında", L.c < lvl, `seviye ${usd(lvl)}, fiyat ${usd(L.c)}`),
+              req("MACD sinyali aşağı kesmiş", !C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+              req("RSI 50'nin altında", L.rsi < 50, `şimdi ${fmt(L.rsi, 1)}`),
+              req("Son 6 mumda yeni tepe yok", C.hiIdx12 < 6, `son tepe ${usd(C.hi12)}`) ] }; }
+  return { key: "rangeHigh", name: "Yatayda bant üstünden satış", entry: L.bu - 0.25 * (L.bu - L.bl), stop: C.hi30 + 0.5 * atr, t1: L.bm, t2: L.bl,
+    why: "Belirgin trend yok. Yatayda short bandın üst çeyreğinde düşünülür.", entryNote: "bandın üst çeyreğinde reddedilme",
+    need: [ req("Fiyat bandın üst çeyreğinde", L.bp >= 0.7, `bant içi %${fmt(L.bp * 100, 0)}`),
+            req("RSI 55'in üstünde", L.rsi > 55, `şimdi ${fmt(L.rsi, 1)}`),
+            req("MACD histogramı düşüyor", !C.histUp, `histogram ${fmt(L.hist, 2)}`),
+            req("30 mumluk tepe korunuyor", L.h < C.hi30, `tepe ${usd(C.hi30)}`) ] };
+}
+
+function finalize(C, S, dir) {
+  const { L, P, atr } = C, sg = dir === "long" ? 1 : -1;
+  if (!(sg * (S.entry - S.stop) > 0)) S.stop = S.entry - sg * 1.5 * atr;
+  const R = sg * (S.entry - S.stop);
+  if (!(sg * (S.t1 - S.entry) > 0.5 * R)) S.t1 = S.entry + sg * 1.5 * R;
+  if (!(sg * (S.t2 - S.t1) >= 0.5 * R)) S.t2 = S.t1 + sg * 1.5 * R;
+  Object.assign(S, { dir, R, rr1: sg * (S.t1 - S.entry) / R, rr2: sg * (S.t2 - S.entry) / R, stopPct: R / S.entry * 100 });
+  const L_ = dir === "long";
+  const trig = L_ ? ["squeezeUp", "reclaimUp", "oversold"] : ["squeezeDn", "topDn", "overbought"];
+  const ran = sg * (L.c - S.entry);
+  S.avoid = [
+    { txt: "Risk / getiri 1,5'in altında", hit: S.rr1 < 1.45, note: `ilk hedefe R:R ${fmt(S.rr1, 2)}` },
+    { txt: "Stop mesafesi 3 ATR'den geniş", hit: R > 3 * atr, note: `${fmt(R / atr, 1)} ATR (%${fmt(S.stopPct, 1)})` },
+    { txt: "Volatilite patlaması (ATR ortalamanın 1,5 katı+)", hit: C.atrPct > 1.5 * C.atrMean, note: `ATR %${fmt(C.atrPct, 2)}, ort. %${fmt(C.atrMean, 2)}` },
+    L_ ? { txt: "Kovalamak: üst bandın üstünde ve RSI 70+", hit: L.c > L.bu && L.rsi > 70, note: `RSI ${fmt(L.rsi, 1)}` }
+       : { txt: "Kovalamak: alt bandın altında ve RSI 30-", hit: L.c < L.bl && L.rsi < 30, note: `RSI ${fmt(L.rsi, 1)}` },
+    L_ ? { txt: "Düşen bıçak: trend aşağı, MACD sinyal altında, ivme artıyor", hit: C.regime.key === "down" && !C.macdAbove && !C.histUp && S.key !== "oversold", note: C.regime.key !== "down" ? "trend aşağı değil" : C.macdAbove ? "MACD sinyalin üstünde" : C.histUp ? "satış ivmesi azalıyor" : "satış ivmesi sürüyor" }
+       : { txt: "Yükselen roket: trend yukarı, MACD sinyal üstünde, ivme artıyor", hit: C.regime.key === "up" && C.macdAbove && C.histUp && S.key !== "overbought", note: C.regime.key !== "up" ? "trend yukarı değil" : !C.macdAbove ? "MACD sinyalin altında" : !C.histUp ? "alış ivmesi azalıyor" : "alış ivmesi sürüyor" },
+    L_ ? { txt: "Aşağı kırılım: alt bant altında kapanış, RSI düşüyor", hit: L.c < L.bl && L.rsi < P.rsi && L.rsi > 30, note: `alt bant ${usd(L.bl)}` }
+       : { txt: "Yukarı kırılım: üst bant üstünde kapanış, RSI yükseliyor", hit: L.c > L.bu && L.rsi > P.rsi && L.rsi < 70, note: `üst bant ${usd(L.bu)}` },
+    { txt: "Tetik çoktan geçti (girişten 1 ATR+ uzak)", hit: trig.includes(S.key) && ran > atr, note: ran > 0 ? `fiyat girişten ${usd(Math.abs(L.c - S.entry))} ${L_ ? "yukarıda" : "aşağıda"}` : "tetik henüz gelmedi" },
+    { txt: "Takvim: FED / CPI veya coin'e özel büyük haber", hit: false, manual: true, note: "otomatik kontrol edilemez, kendin bak" } ];
+  S.metCount = S.need.filter(x => x.met).length;
+  S.ratio = S.metCount / S.need.length;
+  S.status = S.avoid.some(a => a.hit) ? "avoid" : S.metCount === S.need.length ? "ready" : "wait";
+  const brk = L_ ? Math.min(L.bl, C.lo12) : Math.max(L.bu, C.hi12);
+  S.invalid = L_
+    ? `Fiyat ${usd(S.stop)} altında 4s kapanış yaparsa long planı geçersizdir. ${usd(brk)} altı aşağı kırılım demektir; ilk referans ≈ ${usd(brk - 2 * atr)} (2 ATR).`
+    : `Fiyat ${usd(S.stop)} üstünde 4s kapanış yaparsa short planı geçersizdir. ${usd(brk)} üstü yukarı kırılım demektir; ilk referans ≈ ${usd(brk + 2 * atr)} (2 ATR).`;
+  S.lines = [ { v: S.entry, label: (L_ ? "Long" : "Short") + " giriş", color: "var(--series-1)" },
+              { v: S.stop, label: "Stop", color: "var(--neg)" },
+              { v: S.t1, label: "Hedef 1", color: "var(--good)" }, { v: S.t2, label: "Hedef 2", color: "var(--good)" } ];
+  // izleme listesi için sıralama puanı
+  const align = (L_ && C.regime.key === "up") || (!L_ && C.regime.key === "down") ? 1 : (L_ && C.regime.key === "down") || (!L_ && C.regime.key === "up") ? -1 : 0;
+  S.rank = ({ ready: 3, wait: 2, avoid: 1 })[S.status] * 10 + S.ratio * 5 + align;
+  S.label = S.status === "ready" ? "HAZIR" : S.status === "avoid" ? "ENGEL" : S.ratio >= 0.75 ? "YAKIN" : "BEKLE";
+  return S;
+}
+
+function engine(rows) {
+  const C = ctxOf(rows);
+  const long = finalize(C, longSetup(C), "long"), short = finalize(C, shortSetup(C), "short");
+  return { C, regime: C.regime, long, short, primary: long.rank >= short.rank ? "long" : "short" };
+}
+
+let ACTIVE_DIR = "long"; const DIR_PICK = {};
+function renderPlan(E, sym) {
+  ACTIVE_DIR = DIR_PICK[sym] || (TRACK[sym] && TRACK[sym].dir) || E.primary;
+  const S = E[ACTIVE_DIR], sg = ACTIVE_DIR === "long" ? 1 : -1;
+  const st = { ready: ["ready", "✓ GİRİŞ KOŞULLARI SAĞLANDI"], wait: ["wait", "◆ BEKLE — tetik yok"], avoid: ["avoid", "✕ GİRME — engel var"] }[S.status];
+  const dist = x => pct((x / S.entry - 1) * 100);
+  const tab = d => { const X = E[d]; return `<button type="button" class="tab ${d} ${d === ACTIVE_DIR ? "on" : ""}" data-d="${d}">${d === "long" ? "▲ LONG" : "▼ SHORT"} <span class="st">${X.label} ${fmt(X.ratio * 100, 0)}%</span></button>`; };
+  const html = [];
+  html.push(`<div class="plan-top"><div><h2>Giriş / çıkış planı</h2><p class="hint">Rejim: <b>${E.regime.label}</b>. ${E.regime.txt}</p></div></div>`);
+  html.push(`<div class="tabs" role="tablist">${tab("long")}${tab("short")}</div>`);
+  html.push(`<div class="plan-top"><div><span class="dirtag ${ACTIVE_DIR}">${ACTIVE_DIR === "long" ? "LONG" : "SHORT"}</span> · <b>${S.name}</b> · koşullar ${S.metCount}/${S.need.length}</div><span class="pill ${st[0]}">${st[1]}</span></div>`);
+  html.push(`<p style="margin:8px 0 0">${S.why}</p>`);
+  html.push(`<div class="levels">
+    <div class="lv"><div class="k"><i style="color:var(--series-1)"></i>Giriş</div><div class="v">${usd(S.entry)}</div><div class="d">${S.entryNote}</div></div>
+    <div class="lv"><div class="k"><i style="color:var(--neg)"></i>Stop</div><div class="v">${usd(S.stop)}</div><div class="d">${dist(S.stop)} · 4s kapanışla</div></div>
+    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 1</div><div class="v">${usd(S.t1)}</div><div class="d">${dist(S.t1)} · R:R ${fmt(S.rr1, 2)} · yarısı</div></div>
+    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 2</div><div class="v">${usd(S.t2)}</div><div class="d">${dist(S.t2)} · R:R ${fmt(S.rr2, 2)} · kalanı</div></div></div>`);
+  html.push(`<div class="cols"><div><h3>Giriş için beklenecekler</h3><ul class="check">` +
+    S.need.map(x => `<li class="${x.met ? "ok" : "no"}">${x.txt}<small>${x.met ? "sağlandı" : "bekleniyor"} · ${x.note}</small></li>`).join("") + `</ul></div>` +
+    `<div><h3>Girilmemesi gereken durumlar</h3><ul class="check">` +
+    S.avoid.map(a => `<li class="${a.hit ? "hit" : a.manual ? "no" : "clear"}">${a.txt}<small>${a.hit ? "ŞU AN GEÇERLİ" : a.manual ? "manuel kontrol" : "şu an yok"} · ${a.note}</small></li>`).join("") + `</ul></div></div>`);
+  html.push(`<div class="sizer">Pozisyon: hesap <input id="acct" type="number" min="0" value="${store.get("kta_acct", 1000)}"> $ · işlem başına risk <input id="riskp" type="number" min="0.1" step="0.1" value="${store.get("kta_risk", 1)}"> % → <span id="sizeOut"></span></div>`);
+  html.push(`<div class="alt"><b>Plan iptali:</b> ${S.invalid}</div>`);
+  html.push(`<div id="trackBox"></div>`);
+  html.push(`<div class="disclaimer">${ACTIVE_DIR === "short" ? "<b>Short</b> spot piyasada açılamaz; vadeli işlem / marjin hesabı gerektirir. Kaldıraç, fonlama ücreti ve likidasyon riski vardır; likidasyon fiyatı stopun ötesinde kalmalıdır. " : ""}Seviyeler son 30 günün 4s verisinden kurallarla hesaplanır; haber ve likiditeyi görmez. Stop emri hızlı piyasada kötü dolabilir. Yatırım tavsiyesi değildir.</div>`);
+  $("plan").innerHTML = html.join("");
+  $("plan").querySelectorAll(".tab").forEach(b => b.onclick = () => { DIR_PICK[sym] = b.dataset.d; renderPlan(E, sym); drawCharts(); });
+  const upd = () => { const a = +$("acct").value || 0, rp = +$("riskp").value || 0, risk = a * rp / 100, qty = risk / S.R, val = qty * S.entry;
+    store.set("kta_acct", a); store.set("kta_risk", rp);
+    $("sizeOut").innerHTML = `en fazla <b>${usd(risk)}</b> kayıp için <b>${fmt(qty, qty >= 1 ? 4 : 6)} ${sym}</b> (≈ ${usd(val)} pozisyon)` + (val > a ? ` <span class="badge warn">◆ hesaptan büyük → ${fmt(val / a, 1)}x kaldıraç gerekir</span>` : ""); };
+  $("acct").addEventListener("input", upd); $("riskp").addEventListener("input", upd); upd();
+  renderTrack(sym);
+}
+
+/* ---------- yorum ---------- */
+function badge(cls, txt) { const ic = { good: "▲", bad: "▼", warn: "◆", neutral: "●" }[cls]; return `<span class="badge ${cls}">${ic} ${txt}</span>`; }
+function analyze(name, sym, ds) {
+  const v = rows.slice(WARMUP), L = rows[rows.length - 1], P = rows[rows.length - 2];
+  const widths = v.map(r => r.bw), wMean = widths.reduce((a, b) => a + b, 0) / widths.length;
+  const narrower = widths.filter(w => w > L.bw).length / widths.length * 100;
+  const rsis = v.map(r => r.rsi), rsiMin = Math.min(...rsis), rsiMax = Math.max(...rsis);
+  const os12 = rows.slice(-12).filter(r => r.rsi < 30).length, os30 = v.filter(r => r.rsi < 30).length;
+  const atrPct = L.atr / L.c * 100, atrs = v.map(r => r.atr / r.c * 100), atrMean = atrs.reduce((a, b) => a + b, 0) / atrs.length;
+  const above = L.macd > L.sig, histUp = L.hist > P.hist;
+  const lastCross = (() => { for (let i = rows.length - 1; i > WARMUP; i--) { const a = rows[i].macd - rows[i].sig, b = rows[i-1].macd - rows[i-1].sig;
+      if ((a > 0) !== (b > 0)) return { i, up: a > 0, ago: rows.length - 1 - i }; } return null; })();
+  const ret7 = (L.c / rows[Math.max(0, rows.length - 43)].c - 1) * 100;
+  const ret1 = (L.c / rows[Math.max(0, rows.length - 7)].c - 1) * 100;
+  const squeeze = narrower >= 90;
+
+  // skor: momentum yönü için basit oylama
+  let bull = 0, bear = 0;
+  if (L.rsi > 55) bull++; else if (L.rsi < 45) bear++;
+  if (above) bull++; else bear++;
+  if (histUp) bull++; else bear++;
+  if (L.c > L.bm) bull++; else bear++;
+  if (ret7 > 0) bull++; else bear++;
+  const bias = bull - bear >= 2 ? ["good", "Yukarı yönlü momentum ağır basıyor"] : bear - bull >= 2 ? ["bad", "Aşağı yönlü momentum ağır basıyor"] : ["neutral", "Kararsız / karışık sinyaller"];
+
+  // kutucuklar
+  const rsiState = L.rsi < 30 ? badge("bad", "Aşırı satım") : L.rsi > 70 ? badge("warn", "Aşırı alım") : badge("neutral", "Nötr bölge");
+  $("tiles").innerHTML = [
+    ["Son fiyat", usd(L.c), `${pct(ret1)} son 24 saat`],
+    ["30 günlük getiri", pct(ds.ret), `en yüksekten düşüş ${fmt(ds.mdd, 1)}%`],
+    ["RSI (14)", fmt(L.rsi, 1), rsiState],
+    ["Bant genişliği", fmt(L.bw, 2) + "%", squeeze ? badge("warn", "Sıkışma") : `pencerenin %${fmt(narrower, 0)}'inden dar`],
+    ["ATR (14)", fmt(atrPct, 2) + "%", `≈ ${usd(L.atr)} / 4 saat`],
+    ["Genel görünüm", bull + " / " + bear, badge(bias[0], bias[0] === "good" ? "yukarı ağırlıklı" : bias[0] === "bad" ? "aşağı ağırlıklı" : "kararsız")],
+  ].map(([k, val, d]) => `<div class="tile"><div class="k">${k}</div><div class="v">${val}</div><div class="d">${d}</div></div>`).join("");
+
+  // rapor metni
+  const sec = [];
+  sec.push(`<h2>${name} (${sym}) analiz raporu</h2><p class="hint">${dt(rows[0].t)} – ${dt(L.t)} · ${rows.length} adet 4 saatlik mum · karşılaştırmalar ilk ${WARMUP} mum hariç ${v.length} mum üzerinden</p>`);
+  sec.push(`<div class="verdict">${badge(bias[0], bias[1])}</div><p>Beş göstergeden (RSI, MACD konumu, MACD histogram eğimi, fiyatın bant ortasına göre yeri, 7 günlük yön) <b>${bull}</b> tanesi yukarı, <b>${bear}</b> tanesi aşağı yönü işaret ediyor.</p>`);
+
+  sec.push(`<h3>Genel tablo</h3><p>${name} son 30 günde <b>${pct(ds.ret)}</b> ${ds.ret >= 0 ? "kazandırdı" : "kaybettirdi"}. En yüksek noktadan en derin düşüş <b>${fmt(ds.mdd, 1)}%</b> (${dshort(ds.ddPeak)} → ${dshort(ds.ddTrough)}). ` +
+    `Günlük getirilere göre yıllık volatilite <b>%${fmt(ds.vol, 0)}</b>, Sharpe oranı <b>${fmt(ds.sharpe, 2)}</b>` +
+    (ds.sharpe < -1 ? " — düşüş, dalgalanmaya göre de sert." : ds.sharpe > 1 ? " — yükseliş, dalgalanmaya göre güçlü." : ".") +
+    ` Son 7 günde ${pct(ret7)}, son 24 saatte ${pct(ret1)}.</p>`);
+
+  let rsiTxt = `RSI şu an <b>${fmt(L.rsi, 1)}</b>. `;
+  if (L.rsi < 30) rsiTxt += `<b>Aşırı satım bölgesinde.</b> Satış baskısı istatistiksel olarak uç seviyede; bu tek başına dönüş sinyali değildir, düşüş trendlerinde RSI uzun süre 30'un altında kalabilir. Genelde RSI'ın 30'un üzerine geri çıkması beklenir.`;
+  else if (L.rsi > 70) rsiTxt += `<b>Aşırı alım bölgesinde.</b> Yükseliş hızlı olmuş; güçlü trendlerde bu durum sürebilir ama kısa vadeli geri çekilme riski artar.`;
+  else if (L.rsi < 40) rsiTxt += `Aşırı satımda <b>değil</b>, ama zayıf tarafta (30–40). Momentum satıcılardan yana.`;
+  else if (L.rsi > 60) rsiTxt += `Aşırı alımda değil, güçlü tarafta (60–70). Momentum alıcılardan yana.`;
+  else rsiTxt += `Nötr bölgede (40–60); aşırı satım <b>yok</b>, belirgin bir momentum üstünlüğü de yok.`;
+  rsiTxt += ` Pencere boyunca RSI ${fmt(rsiMin, 1)} ile ${fmt(rsiMax, 1)} arasında gezdi; ${os30} mumda 30'un altına indi` + (os12 ? `, bunların ${os12} tanesi son 2 günde.` : `, son 2 günde hiç inmedi.`);
+  sec.push(`<h3>Momentum — RSI</h3><p>${rsiTxt}</p>`);
+
+  let mTxt = `MACD çizgisi sinyal çizgisinin <b>${above ? "üstünde" : "altında"}</b>, histogram <b>${histUp ? "yükseliyor" : "düşüyor"}</b>` + ` (${fmt(L.hist, 2)}). `;
+  if (lastCross) mTxt += `Son kesişme ${lastCross.ago === 0 ? "son mumda" : lastCross.ago + " mum (" + fmt(lastCross.ago * 4, 0) + " saat) önce"} <b>${lastCross.up ? "yukarı" : "aşağı"}</b> yönlü oldu. `;
+  mTxt += L.macd < 0 ? `MACD sıfırın altında, yani orta vadeli eğilim hâlâ aşağı; ` : `MACD sıfırın üstünde, yani orta vadeli eğilim yukarı; `;
+  mTxt += above === (L.macd > 0) ? `kısa vadeli hareket bu eğilimle aynı yönde.` : above ? `ama kısa vadede bir toparlanma denemesi var.` : `ama kısa vadede ivme kaybı başladı.`;
+  sec.push(`<h3>Trend — MACD</h3><p>${mTxt}</p>`);
+
+  let bTxt = `Bollinger bant genişliği şu an <b>%${fmt(L.bw, 2)}</b>; pencere ortalaması %${fmt(wMean, 2)}. Yani şimdiki bant, ortalamanın <b>${fmt(L.bw / wMean, 2)} katı</b> ve pencerenin <b>%${fmt(narrower, 0)}'inden daha dar</b>. `;
+  bTxt += squeeze ? `Bu bir <b>sıkışma (squeeze)</b>: fiyat dar bir alana hapsolmuş. Sıkışmalar çoğu zaman sert bir hareketle çözülür, ama <b>yönü önceden göstermez</b>. ` :
+          narrower >= 70 ? `Bant ortalamanın altında, volatilite sakinleşmiş. ` : narrower <= 30 ? `Bant geniş; piyasa şu an hareketli. ` : `Bant genişliği olağan seviyede. `;
+  bTxt += `Fiyat bandın <b>%${fmt(L.bp * 100, 0)}</b> konumunda (0 = alt bant ${usd(L.bl)}, 100 = üst bant ${usd(L.bu)})` +
+    (L.bp < 0 ? " — alt bandın da altında, aşırı uzamış bir düşüş." : L.bp > 1 ? " — üst bandın da üstünde, aşırı uzamış bir yükseliş." : L.bp < 0.2 ? " — alt banda yakın." : L.bp > 0.8 ? " — üst banda yakın." : ".");
+  sec.push(`<h3>Volatilite — Bollinger</h3><p>${bTxt}</p>`);
+
+  sec.push(`<h3>Risk ölçüsü — ATR</h3><p>ATR <b>${usd(L.atr)}</b>, fiyatın <b>%${fmt(atrPct, 2)}</b>'i: bir 4 saatlik mumda ortalama bu kadar oynama var` +
+    ` (pencere ortalaması %${fmt(atrMean, 2)}${atrPct < atrMean * 0.8 ? ", şu an daha sakin" : atrPct > atrMean * 1.2 ? ", şu an daha hareketli" : ""}). ` +
+    `Stop mesafesi düşünülürken genelde 1–2 ATR kullanılır: bugünkü fiyatla 1 ATR ≈ ${usd(L.c - L.atr)}, 2 ATR ≈ ${usd(L.c - 2 * L.atr)} (uzun pozisyon için aşağı yönde).</p>`);
+
+  const watch = [];
+  if (squeeze) watch.push(`Bandın dışına bir 4 saatlik <b>kapanış</b>: üst bant ${usd(L.bu)} üstü ya da alt bant ${usd(L.bl)} altı, sıkışmanın hangi yöne çözüldüğünü gösterir.`);
+  if (L.rsi < 30) watch.push(`RSI'ın 30'un üstüne geri çıkması (aşırı satımdan çıkış).`);
+  else if (L.rsi < 45) watch.push(`RSI'ın 50'nin üstüne çıkması momentumun döndüğünü teyit eder; 30'un altı yeni bir satış dalgası demektir.`);
+  else if (L.rsi > 70) watch.push(`RSI'ın 70'in altına dönmesi (aşırı alımdan çıkış).`);
+  watch.push(above ? `MACD'nin sinyalin üstünde kalıp sıfır çizgisine doğru ilerlemesi.` : `MACD'nin sinyali yukarı kesmesi (ilk toparlanma işareti).`);
+  watch.push(`Bant ortası ${usd(L.bm)}: fiyat ${L.c > L.bm ? "bunun üstünde tutunabiliyor mu" : "bunun üstüne çıkabiliyor mu"}?`);
+  sec.push(`<h3>Takip edilecekler</h3><p>${watch.map(w => "• " + w).join("<br>")}</p>`);
+
+  sec.push(`<div class="disclaimer">Bu rapor kurallara dayalı otomatik bir yorumdur; geçmiş veriden hesaplanır ve geleceği öngörmez. Yatırım tavsiyesi değildir. Veri: CoinGecko ücretsiz API (4 saatlik OHLC, hacim içermez). Göstergeler pandas_ta ile aynı formüllerle hesaplanır; ilk ${WARMUP} mum ısınma dönemi olarak karşılaştırmalara katılmaz.</div>`);
+  $("report").innerHTML = sec.join("");
+
+  // tablo
+  const hdr = ["Tarih", "Açılış", "Yüksek", "Düşük", "Kapanış", "RSI", "MACD", "Sinyal", "Hist.", "ATR", "BB alt", "BB üst", "Genişlik %"];
+  $("tbl").innerHTML = "<thead><tr>" + hdr.map(h => `<th>${h}</th>`).join("") + "</tr></thead><tbody>" +
+    rows.slice().reverse().map(r => `<tr><td>${dt(r.t)}</td><td>${fmt(r.o)}</td><td>${fmt(r.h)}</td><td>${fmt(r.l)}</td><td>${fmt(r.c)}</td><td>${fmt(r.rsi, 1)}</td><td>${fmt(r.macd, 2)}</td><td>${fmt(r.sig, 2)}</td><td>${fmt(r.hist, 2)}</td><td>${fmt(r.atr)}</td><td>${fmt(r.bl)}</td><td>${fmt(r.bu)}</td><td>${fmt(r.bw, 2)}</td></tr>`).join("") + "</tbody>";
+}
+
+/* ---------- uyarılar ---------- */
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+let CUR_SYM = null, LAST_PRICE = null, TIMER = null, NEXT_AT = 0, BUSY = false, AC = null;
+const PREV = {}, FIRED = new Set(), IDS = {};
+let TRACK = store.get("kta_track", {});
+
+function audioOn() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); } catch (e) {} }
+document.addEventListener("click", audioOn, { capture: true });
+document.addEventListener("keydown", audioOn, { capture: true });
+const TONES = { entry: [880, 880, 880], target: [1047, 1319, 1568], stop: [523, 392, 262], near: [740] };
+function beep(type) {
+  if (!$("sound").checked) return;
+  audioOn(); if (!AC) return;
+  const t0 = AC.currentTime + 0.05;
+  (TONES[type] || TONES.entry).forEach((f, i) => {
+    const o = AC.createOscillator(), g = AC.createGain(), t = t0 + i * 0.28;
+    o.type = "square"; o.frequency.value = f; o.connect(g); g.connect(AC.destination);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.01);
+    g.gain.setValueAtTime(0.18, t + 0.16); g.gain.linearRampToValueAtTime(0, t + 0.19);
+    o.start(t); o.stop(t + 0.2); });
+}
+let titleTimer = null; const baseTitle = document.title;
+function flashTitle(txt) { clearInterval(titleTimer); let on = true;
+  titleTimer = setInterval(() => { document.title = on ? "🔔 " + txt : baseTitle; on = !on; }, 900);
+  setTimeout(() => { clearInterval(titleTimer); document.title = baseTitle; }, 60000); }
+function notify(type, title, msg, key) {
+  if (key) { if (FIRED.has(key)) return; FIRED.add(key); }
+  beep(type);
+  const tm = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const el = document.createElement("div"); el.className = "toast " + type;
+  el.innerHTML = `<button class="x" aria-label="Kapat">×</button><span class="tt">${title}</span>${msg}<br><small>${tm}</small>`;
+  el.querySelector(".x").onclick = () => el.remove();
+  $("toasts").prepend(el);
+  [...$("toasts").children].slice(4).forEach(x => x.remove());
+  if (type === "near") setTimeout(() => el.remove(), 30000);
+  const log = $("log"); if (log.firstElementChild && log.firstElementChild.textContent.includes("Henüz")) log.innerHTML = "";
+  log.insertAdjacentHTML("afterbegin", `<li><span>${tm}</span><b>${title}</b> — ${msg}</li>`);
+  flashTitle(title);
+  try { if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification(title, { body: msg.replace(/<[^>]+>/g, "") }); } catch (e) {}
+}
+
+
+/* ---------- pozisyon takibi ---------- */
+function trackLines(sym) {
+  const T = TRACK[sym]; if (!T) return null;
+  return [ { v: T.entry, label: (T.dir === "short" ? "Short" : "Long") + " giriş (takip)", color: "var(--series-1)" },
+           { v: T.stop, label: T.be ? "Stop (başa baş)" : "Stop", color: "var(--neg)" },
+           { v: T.t1, label: T.t1Hit ? "Hedef 1 ✓" : "Hedef 1", color: "var(--good)" },
+           { v: T.t2, label: T.t2Hit ? "Hedef 2 ✓" : "Hedef 2", color: "var(--good)" } ];
+}
+function renderTrack(sym) {
+  const box = $("trackBox"); if (!box) return;
+  const T = TRACK[sym];
+  if (!T) {
+    const S = PLAN[ACTIVE_DIR];
+    box.innerHTML = `<div class="track"><b>Pozisyona girdin mi?</b> Girdiysen seviyeleri sabitle; hedef ve stopta sesli uyarı alırsın.
+      <div style="margin-top:8px"><button class="btn2 primary" id="trackBtn" type="button">📌 ${ACTIVE_DIR === "long" ? "LONG" : "SHORT"} pozisyona girdim — takip et</button></div></div>`;
+    $("trackBtn").onclick = () => {
+      const ans = prompt(`Gerçek ${ACTIVE_DIR === "long" ? "alış" : "satış"} fiyatın (boş bırakırsan plan girişi ${fmt(S.entry)} kullanılır):`, "");
+      const e0 = parseFloat(String(ans || "").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+      const e = isFinite(e0) && e0 > 0 ? e0 : S.entry, sg = ACTIVE_DIR === "long" ? 1 : -1;
+      const stop = sg > 0 ? Math.min(S.stop, e - 0.25 * S.R) : Math.max(S.stop, e + 0.25 * S.R);
+      TRACK[sym] = { dir: ACTIVE_DIR, entry: e, stop, t1: S.t1, t2: S.t2, startT: Date.now(), t1Hit: false, t2Hit: false, stopHit: false, be: false };
+      store.set("kta_track", TRACK);
+      try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e2) {}
+      renderTrack(sym); drawCharts(); };
+    return;
+  }
+  const sg = T.dir === "short" ? -1 : 1;
+  const st = T.stopHit ? `<span class="badge bad">✕ stop oldu</span>` : T.t2Hit ? `<span class="badge good">✓ iki hedef de alındı</span>` : T.t1Hit ? `<span class="badge good">✓ Hedef 1 alındı, stop girişte</span>` : `<span class="badge neutral">● açık</span>`;
+  const pnl = LAST_PRICE ? sg * (LAST_PRICE / T.entry - 1) * 100 : null;
+  box.innerHTML = `<div class="track"><h3>📌 Takipte: <span class="dirtag ${T.dir}">${T.dir === "short" ? "SHORT" : "LONG"}</span> ${sym} ${st}</h3>
+    Giriş <b>${usd(T.entry)}</b> · Stop <b>${usd(T.stop)}</b>${T.be ? " (başa baş)" : ""} · Hedef 1 <b>${usd(T.t1)}</b> · Hedef 2 <b>${usd(T.t2)}</b>` +
+    (pnl != null ? ` · şu an <b>${usd(LAST_PRICE)}</b> (<span class="${pnl >= 0 ? "up" : "dn"}">${pct(pnl, 2)}</span>)` : "") +
+    `<div class="hint" style="margin:6px 0">Başlangıç ${new Date(T.startT).toLocaleString("tr-TR")} · sayfa açıkken her güncellemede kontrol edilir.</div>
+    <button class="btn2" id="untrackBtn" type="button">Takibi bırak / pozisyonu kapattım</button></div>`;
+  $("untrackBtn").onclick = () => { delete TRACK[sym]; store.set("kta_track", TRACK); delete DIR_PICK[sym]; renderPlan(PLAN, sym); drawCharts(); };
+}
+
+/* ---------- uyarı kontrolü (ana panel ve tarama ortak) ---------- */
+function checkAlerts(sym, E, price, R, source) {
+  const L = R[R.length - 1], atr = L.atr, pre = source === "scan" ? "Tarama · " : "";
+  ["long", "short"].forEach(d => {
+    const S = E[d], bucket = Math.round(S.entry / (0.5 * atr)), D = d === "long" ? "LONG" : "SHORT";
+    const pk = sym + "|" + d, prev = PREV[pk]; PREV[pk] = S.status;
+    if (S.status === "ready")
+      notify("entry", `${d === "long" ? "🟢" : "🔴"} ${pre}${sym} ${D} GİRİŞ SİNYALİ`, `${S.name}: tüm koşullar sağlandı. Giriş ≈ <b>${usd(S.entry)}</b>, stop <b>${usd(S.stop)}</b>, hedef 1 <b>${usd(S.t1)}</b> (R:R ${fmt(S.rr1, 2)}).`, `${pk}|ready|${S.key}|${bucket}`);
+    else {
+      [...FIRED].filter(k => k.startsWith(pk + "|ready|")).forEach(k => FIRED.delete(k));
+      if (prev === "ready") notify("near", `${pre}${sym} ${D} sinyali geçersizleşti`, `Plan artık <b>${S.status === "avoid" ? "GİRME" : "BEKLE"}</b> durumunda.`, null);
+    }
+    if (source !== "scan" && S.status === "wait" && !TRACK[sym] && S.ratio >= 0.5 && Math.abs(price - S.entry) <= 0.5 * atr)
+      notify("near", `🟡 ${sym} ${D} girişine yaklaştı`, `Fiyat ${usd(price)}, giriş ${usd(S.entry)} (${S.entryNote}). Koşullar ${S.metCount}/${S.need.length}.`, `${pk}|near|${bucket}`);
+  });
+  const T = TRACK[sym]; if (!T || T.stopHit || T.t2Hit) return;
+  const sg = T.dir === "short" ? -1 : 1, after = R.filter(r => r.t > T.startT);
+  const hi = Math.max(price, ...after.map(r => r.h)), lo = Math.min(price, ...after.map(r => r.l));
+  const fav = sg > 0 ? hi : lo, adv = sg > 0 ? lo : hi;          // lehte / aleyhte en uç fiyat
+  const D = T.dir === "short" ? "SHORT" : "LONG";
+  if (!T.t1Hit && sg * (fav - T.t1) >= 0) { T.t1Hit = true; T.be = true; T.stop = T.entry;
+    notify("target", `🎯 ${sym} ${D} HEDEF 1 — KÂR AL`, `Fiyat ${usd(T.t1)} seviyesine ulaştı. Plan: pozisyonun <b>yarısını kapat</b>, stopu girişe (${usd(T.entry)}) çek.`, null); }
+  if (T.t1Hit && !T.t2Hit && sg * (fav - T.t2) >= 0) { T.t2Hit = true;
+    notify("target", `🏁 ${sym} ${D} HEDEF 2 — KALANI KAPAT`, `Fiyat ${usd(T.t2)} seviyesine ulaştı. Plan: kalan pozisyonu kapat.`, null); }
+  if (!T.t2Hit && !T.stopHit && sg * (adv - T.stop) <= 0) { T.stopHit = true;
+    notify("stop", `⛔ ${sym} ${D} STOP`, T.be ? `Fiyat giriş seviyesine (${usd(T.stop)}) döndü: kalan pozisyon başa baş kapanır.` : `Fiyat stopa (${usd(T.stop)}) ulaştı. Plan: <b>pozisyonu kapat</b>, zararı büyütme.`, null); }
+  store.set("kta_track", TRACK);
+}
+
+/* ================= SANAL İŞLEM DEFTERİ =================
+   Bir coin+yön için kurulum puanı eşiği geçtiğinde (ENGEL yoksa) o anki fiyattan
+   sanal pozisyon açılır. Yönetim, plandaki kuralın aynısıdır:
+   Hedef 1'de yarısı kapanır ve stop girişe çekilir; kalan Hedef 2'de ya da başa baş stopta kapanır.
+   Stop ve Hedef 1 aynı 4s mumda görülürse önce STOP sayılır (temkinli varsayım).
+   7 gün içinde sonuçlanmayan işlem o anki fiyattan kapatılır. */
+const PAPER_MAX_MS = 7 * 24 * 3600e3, CANDLE_MS = 4 * 3600e3;
+let PAPER = store.get("kta_paper", []);
+let PERF_WIN = null;
+
+function paperUpdate(sym, E, R, price, name) {
+  if (!R || !R.length || !isFinite(price)) return;
+  const now = Date.now();
+  // 1) açık işlemleri güncelle
+  PAPER.filter(p => p.sym === sym && p.state !== "closed").forEach(p => paperStep(p, R, price, now));
+  // 2) yeni işlem aç
+  const thr = +$("paperThr").value;
+  if (thr > 0) ["long", "short"].forEach(d => {
+    const S = E[d], sg = d === "long" ? 1 : -1;
+    if (S.status === "avoid" || S.ratio < thr - 1e-9) return;
+    if (PAPER.some(p => p.sym === sym && p.dir === d && p.state !== "closed")) return;
+    if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) return;      // fiyat stopun ötesinde ya da hedefi geçmiş
+    const Rk = sg * (price - S.stop);
+    if (Rk < 0.5 * S.R) return;                                  // fiyat stopa çok yakın: risk/getiri bozulur
+    PAPER.push({ id: now + "-" + sym + "-" + d, sym, name: name || sym, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
+      regime: E.regime.label, openT: now, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk,
+      rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk, state: "open", hi: price, lo: price, last: price, lastT: now, obs: [[now, price]], resR: 0, pnl: 0 });
+    notify("near", `📝 Sanal ${d === "long" ? "LONG" : "SHORT"} açıldı: ${sym}`, `${S.name} · skor %${fmt(S.ratio * 100, 0)} · giriş ${usd(price)}, stop ${usd(S.stop)}, H1 ${usd(S.t1)}.`, null);
+  });
+  store.set("kta_paper", PAPER);
+  renderPerfMini(); renderPerf();
+}
+
+function paperStep(p, R, price, now) {
+  const sg = p.dir === "long" ? 1 : -1;
+  p.hi = Math.max(p.hi, price); p.lo = Math.min(p.lo, price); p.last = price; p.lastT = now;
+  p.obs = (p.obs || []).concat([[now, price]]).slice(-400);       // her kontroldeki anlık fiyat (zaman sıralı)
+  // başlangıç durumundan, açılıştan SONRA başlayan mumlar + gözlenen uç fiyatlarla yeniden hesapla
+  let state = "open", stop = p.stop0, exit = null;
+  const bars = R.filter(r => r.t - CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t }))
+    .concat(p.obs.map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
+  for (const b of bars) {
+    const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h;
+    if (state === "open") {
+      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: "Stop", t: b.t }; break; }
+      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = p.entry; p.t1T = p.t1T || b.t; }
+    }
+    if (state === "t1") {
+      if (sg * (fav - p.t2) >= 0) { exit = { px: p.t2, why: "Hedef 2", t: b.t }; break; }
+      if (sg * (adv - stop) <= 0 && b.t !== p.t1T) { exit = { px: stop, why: "Başa baş", t: b.t }; break; }
+    }
+  }
+  if (!exit && now - p.openT > PAPER_MAX_MS) exit = { px: price, why: "Süre doldu (7g)", t: now };
+  p.stop = stop;
+  const leg = px => sg * (px - p.entry) / p.R;                 // R cinsinden
+  const legPct = px => sg * (px / p.entry - 1) * 100;
+  if (exit) {
+    p.state = "closed"; p.exitPx = exit.px; p.exitWhy = exit.why; p.exitT = exit.t;
+    const half = state === "t1";
+    p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(exit.px) : leg(exit.px);
+    p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(exit.px) : legPct(exit.px);
+    const prevState = p.prevState; p.prevState = "closed";
+    if (prevState !== "closed") notify(p.resR > 0 ? "target" : p.resR < 0 ? "stop" : "near", `📝 Sanal ${p.dir === "long" ? "LONG" : "SHORT"} kapandı: ${p.sym}`, `${exit.why} · sonuç <b>${(p.resR >= 0 ? "+" : "") + fmt(p.resR, 2)}R</b> (${pct(p.pnl, 2)}).`, null);
+  } else {
+    p.state = state;
+    const half = state === "t1";
+    p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(price) : leg(price);
+    p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(price) : legPct(price);
+    p.prevState = state;
+  }
+}
+
+function perfStats(list) {
+  const closed = list.filter(p => p.state === "closed"), win = closed.filter(p => p.resR > 0.01), loss = closed.filter(p => p.resR < -0.01);
+  const sum = a => a.reduce((x, p) => x + p.resR, 0);
+  return { n: list.length, open: list.length - closed.length, closed: closed.length, win: win.length, loss: loss.length,
+    be: closed.length - win.length - loss.length, wr: closed.length ? win.length / closed.length * 100 : null,
+    totR: sum(closed), avgR: closed.length ? sum(closed) / closed.length : null, openR: sum(list.filter(p => p.state !== "closed")),
+    pf: loss.length ? sum(win) / Math.abs(sum(loss)) : null };
+}
+function renderPerfMini() {
+  const s = perfStats(PAPER);
+  $("perfMini").innerHTML = `<div><b>${s.n}</b><span>işlem · ${s.open} açık</span></div>
+    <div><b>${s.wr == null ? "–" : "%" + fmt(s.wr, 0)}</b><span>doğru (kapanan)</span></div>
+    <div><b class="${s.totR >= 0 ? "up" : "dn"}">${s.closed ? (s.totR >= 0 ? "+" : "") + fmt(s.totR, 1) + "R" : "–"}</b><span>toplam sonuç</span></div>`;
+}
+
+const PERF_DOC = `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Sinyal performansı — sanal işlemler</title><style>
+:root{color-scheme:light;--s0:#f3f4f6;--s1:#fff;--s2:#f7f7f8;--b:#e3e4e8;--g:#ececef;--t:#17181c;--t2:#6b6e76;--good:#0a7d24;--bad:#c62828;--warn:#a86b00;--long:#0a8a3a;--short:#d23b3b;--acc:#257de0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--s0:#0e0f12;--s1:#17181c;--s2:#1d1f24;--b:#2a2c33;--g:#23252b;--t:#eceef2;--t2:#9a9ea8;--good:#3cc35a;--bad:#f06a6a;--warn:#e0a526;--long:#36c26a;--short:#f06a6a;--acc:#338ced}}
+*{box-sizing:border-box}body{margin:0;background:var(--s0);color:var(--t);font:13.5px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:#17181c;color:#eceef2;padding:10px 18px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}header b{letter-spacing:.02em}header span{color:#9a9ea8;font-size:12.5px}
+main{padding:14px 18px}.f{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;color:var(--t2);font-size:12.5px}
+select,button{font:inherit;padding:5px 9px;border-radius:7px;border:1px solid var(--b);background:var(--s1);color:var(--t)}button{cursor:pointer;font-weight:600}
+.k{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-bottom:12px}@media(max-width:1000px){.k{grid-template-columns:repeat(4,1fr)}}
+.k div{background:var(--s1);border:1px solid var(--b);border-radius:10px;padding:8px 10px}.k b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.k span{font-size:11.5px;color:var(--t2)}
+.tw{background:var(--s1);border:1px solid var(--b);border-radius:10px;overflow:auto;max-height:calc(100vh - 230px)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12.5px}th,td{padding:6px 8px;border-bottom:1px solid var(--g);text-align:right;white-space:nowrap}
+th{position:sticky;top:0;background:var(--s2);color:var(--t2);font-weight:600;text-align:right;cursor:default}th:nth-child(-n+4),td:nth-child(-n+4){text-align:left}
+.L{color:var(--long);font-weight:700}.S{color:var(--short);font-weight:700}.up{color:var(--good);font-weight:600}.dn{color:var(--bad);font-weight:600}.mut{color:var(--t2)}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid currentColor}.tag.o{color:var(--acc)}.tag.h{color:var(--warn)}.tag.c{color:var(--t2)}
+.ok{color:var(--good);font-weight:700}.no{color:var(--bad);font-weight:700}.nt{color:var(--t2);font-weight:700}
+.note{color:var(--t2);font-size:12px;margin-top:10px}</style></head><body>
+<header><b>SİNYAL PERFORMANSI</b><span>sanal işlemler · ana sayfa açıkken her taramada güncellenir</span></header>
+<main><div class="f">
+<label>Coin <select id="fC"><option value="">Tümü</option></select></label>
+<label>Yön <select id="fD"><option value="">Tümü</option><option value="long">Long</option><option value="short">Short</option></select></label>
+<label>Durum <select id="fS"><option value="">Tümü</option><option value="open">Açık</option><option value="closed">Kapalı</option></select></label>
+<label>Sonuç <select id="fR"><option value="">Tümü</option><option value="win">Kâr / doğru</option><option value="loss">Zarar / yanlış</option><option value="be">Başa baş</option></select></label>
+<label>Kurulum <select id="fK"><option value="">Tümü</option></select></label>
+<button id="csv">CSV indir</button><button id="clr">Kayıtları sil</button></div>
+<div class="k" id="kpi"></div><div class="tw"><table id="t"></table></div>
+<p class="note">Sonuç R: riske göre kazanç (1R = giriş ile stop arası mesafe). Doğru/yanlış yalnızca kapanan işlemler için verilir; açık işlemlerde gösterilen K/Z gerçekleşmemiştir.
+Fiyat sadece taramalarda kontrol edildiği için sonuçlar 4 saatlik mumların en yüksek/en düşük değerleriyle hesaplanır; stop ve hedef aynı mumda görülürse STOP sayılır. Komisyon, fonlama ve kayma dahil değildir.</p></main></body></html>`;
+
+function openPerf() {
+  try { PERF_WIN = window.open("", "kta_perf", "width=1280,height=820"); } catch (e) { PERF_WIN = null; }
+  if (!PERF_WIN) { notify("near", "Açılır pencere engellendi", "Tarayıcının adres çubuğundaki uyarıdan bu sayfa için açılır pencerelere izin ver, sonra tekrar dene.", null); return; }
+  const d = PERF_WIN.document;
+  if (!d.getElementById("t")) { d.open(); d.write(PERF_DOC); d.close(); }
+  ["fC", "fD", "fS", "fR", "fK"].forEach(id => d.getElementById(id).onchange = renderPerf);
+  d.getElementById("csv").onclick = () => perfCSV(d);
+  d.getElementById("clr").onclick = () => { if (PERF_WIN.confirm("Tüm sanal işlem kayıtları silinsin mi?")) { PAPER = []; store.set("kta_paper", PAPER); renderPerf(); renderPerfMini(); } };
+  renderPerf(); PERF_WIN.focus();
+}
+function perfFiltered(d) {
+  const v = id => d.getElementById(id).value, c = v("fC"), dir = v("fD"), st = v("fS"), rs = v("fR"), k = v("fK");
+  return PAPER.filter(p => (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) &&
+    (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
+    (!rs || (p.state === "closed" && (rs === "win" ? p.resR > 0.01 : rs === "loss" ? p.resR < -0.01 : Math.abs(p.resR) <= 0.01))))
+    .sort((a, b) => b.openT - a.openT);
+}
+function renderPerf() {
+  if (!PERF_WIN || PERF_WIN.closed) return;
+  const d = PERF_WIN.document; if (!d.getElementById("t")) return;
+  const fill = (id, vals) => { const el = d.getElementById(id), cur = el.value;
+    el.innerHTML = `<option value="">Tümü</option>` + vals.map(x => `<option ${x === cur ? "selected" : ""}>${x}</option>`).join(""); };
+  fill("fC", [...new Set(PAPER.map(p => p.sym))].sort()); fill("fK", [...new Set(PAPER.map(p => p.setup))].sort());
+  const list = perfFiltered(d), s = perfStats(list), r = x => x == null ? "–" : (x >= 0 ? "+" : "") + fmt(x, 2) + "R";
+  d.getElementById("kpi").innerHTML = [
+    [s.n, "işlem (filtreli)"], [s.open, "açık"], [s.closed, "kapalı"],
+    [s.wr == null ? "–" : "%" + fmt(s.wr, 0), `doğru oranı (${s.win}✓ / ${s.loss}✕ / ${s.be}=)`],
+    [r(s.avgR), "ortalama sonuç"], [s.closed ? r(s.totR) : "–", "toplam (kapanan)"],
+    [s.pf == null ? "–" : fmt(s.pf, 2), "kâr faktörü"], [r(s.open ? s.openR : null), "açıklarda (gerçekleşmemiş)"]]
+    .map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join("");
+  const dtf = t => new Date(t).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const dur = p => { const m = ((p.exitT || Date.now()) - p.openT) / 60000; return m < 60 ? fmt(m, 0) + " dk" : m < 1440 ? fmt(m / 60, 1) + " sa" : fmt(m / 1440, 1) + " g"; };
+  const stTag = p => p.state === "closed" ? `<span class="tag c">Kapalı · ${p.exitWhy}</span>` : p.state === "t1" ? `<span class="tag h">Açık · H1 alındı</span>` : `<span class="tag o">Açık</span>`;
+  const verdict = p => p.state !== "closed" ? `<span class="mut">—</span>` : p.resR > 0.01 ? `<span class="ok">✓ Doğru</span>` : p.resR < -0.01 ? `<span class="no">✕ Yanlış</span>` : `<span class="nt">= Başa baş</span>`;
+  d.getElementById("t").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Yön</th><th>Kurulum</th><th>Skor</th><th>Giriş</th><th>Stop</th><th>Hedef 1</th><th>Hedef 2</th><th>Son / çıkış</th><th>Durum</th><th>Sonuç R</th><th>K/Z %</th><th>Değerlendirme</th><th>Süre</th></tr></thead><tbody>` +
+    (list.length ? list.map(p => `<tr><td>${dtf(p.openT)}</td><td><b>${p.sym}</b></td><td class="${p.dir === "long" ? "L" : "S"}">${p.dir === "long" ? "▲ LONG" : "▼ SHORT"}</td>
+      <td>${p.setup}<br><span class="mut">${p.regime}</span></td><td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td>
+      <td>${fmt(p.t1)}</td><td>${fmt(p.t2)}</td><td>${fmt(p.state === "closed" ? p.exitPx : p.last)}</td><td>${stTag(p)}</td>
+      <td class="${p.resR > 0.01 ? "up" : p.resR < -0.01 ? "dn" : ""}">${r(p.resR)}</td><td class="${p.pnl > 0 ? "up" : p.pnl < 0 ? "dn" : ""}">${pct(p.pnl, 2)}</td>
+      <td>${verdict(p)}</td><td>${dur(p)}</td></tr>`).join("")
+      : `<tr><td colspan="15" class="mut" style="text-align:center;padding:24px">Bu filtrelere uyan kayıt yok. Kayıtlar, ana sayfada bir kurulum eşiği geçtiğinde oluşur.</td></tr>`) + `</tbody>`;
+}
+function perfCSV(d) {
+  const head = ["acilis", "coin", "yon", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
+  const lines = perfFiltered(d).map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2,
+    p.state === "closed" ? p.exitPx : p.last, p.state, p.exitWhy || "", p.resR.toFixed(3), p.pnl.toFixed(3)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(";"));
+  const blob = new Blob(["﻿" + head.join(";") + "\n" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+  const a = d.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "sanal-islemler.csv"; d.body.appendChild(a); a.click(); a.remove();
+}
+
+/* ---------- top 10 tarama ---------- */
+const EXCLUDE = new Set(["USDT","USDC","USDE","DAI","FDUSD","TUSD","USDD","PYUSD","USDS","BUSD","USD1","USDTB","BFUSD","FRAX","USDF","RLUSD","USDG","USDX","USD0",
+  "WBTC","WETH","STETH","WSTETH","WEETH","WBETH","CBBTC","RETH","EZETH","LBTC","SOLVBTC","JITOSOL","MSOL","BNSOL","CBETH","METH","RSETH","SUSDE","SUSDS","XAUT","PAXG","BSC-USD","BTCB","WBNB","LEO","FIGR_HELOC"]);
+let MAIN_T = 0, WL = [], SCANNING = false, SCAN_TIMER = null, SCAN_NEXT = 0, LAST_SCAN = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function scan() {
+  if (SCANNING) return; SCANNING = true; $("scanNow").disabled = true;
+  try {
+    $("wlInfo").textContent = "Piyasa değeri listesi alınıyor…"; $("wlProg").style.width = "3%";
+    const mk = await getJSON(`${API}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h`);
+    const top = mk.filter(c => { const s = (c.symbol || "").toUpperCase();
+      return !EXCLUDE.has(s) && !(Math.abs((c.current_price || 0) - 1) < 0.03 && Math.abs(c.price_change_percentage_24h || 0) < 1); }).slice(0, 10);
+    const keep = Object.fromEntries(WL.map(w => [w.sym, w]));
+    WL = top.map((c, i) => { const sym = c.symbol.toUpperCase(); IDS[sym] = { id: c.id, name: c.name };
+      return Object.assign(keep[sym] || {}, { sym, id: c.id, name: c.name, cap: i + 1, price: c.current_price, ch24: c.price_change_percentage_24h }); });
+    renderWL();
+    for (let pass = 0; pass < 2; pass++) {
+     const todo = pass === 0 ? WL : WL.filter(w => w.err);
+     if (!todo.length) break;
+     if (pass) { $("wlInfo").textContent = `${todo.length} coin alınamadı; istek sınırı için 60 sn bekleyip tekrar deneniyor…`; await sleep(60000); }
+     for (let i = 0; i < todo.length; i++) {
+      const w = todo[i];
+      $("wlInfo").textContent = `${pass ? "Tekrar " : ""}taranıyor ${i + 1}/${todo.length}: ${w.sym}…`; $("wlProg").style.width = ((i + 1) / todo.length * 100) + "%";
+      if (i) await sleep(4000);                         // ücretsiz API sınırına saygı (+2,5 sn kuyruk)
+      try {
+        const ohlc = (w.sym === CUR_SYM && rows.length && Date.now() - MAIN_T < 120000) ? null : await getJSON(`${API}/coins/${w.id}/ohlc?vs_currency=usd&days=30`, 2);
+        if (ohlc === null) { const E = PLAN; Object.assign(w, { E, err: null, t: Date.now() }); paperUpdate(w.sym, E, rows, LAST_PRICE, w.name); renderWL(); continue; }
+        if (!Array.isArray(ohlc) || ohlc.length < WARMUP + 20) throw new Error("az veri");
+        const R = compute(ohlc.map(([t, o, h, l, c]) => ({ t, o, h, l, c })));
+        const E = engine(R);
+        Object.assign(w, { E, err: null, t: Date.now() });
+        checkAlerts(w.sym, E, w.price || R[R.length - 1].c, R, "scan");
+        paperUpdate(w.sym, E, R, w.price || R[R.length - 1].c, w.name);
+      } catch (e) { w.err = e.message || "hata"; }
+      renderWL();
+     }
+    }
+    LAST_SCAN = Date.now();
+    $("wlInfo").textContent = `Son tarama ${new Date(LAST_SCAN).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}` + (SCAN_NEXT ? ` · sonraki ${new Date(SCAN_NEXT).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}` : "");
+  } catch (e) { $("wlInfo").textContent = "Tarama başarısız: " + (e.message || e); }
+  finally { SCANNING = false; $("scanNow").disabled = false; setTimeout(() => { $("wlProg").style.width = "0"; }, 1500); }
+}
+function sigHTML(S, d) {
+  if (!S) return `<div class="sig ${d}"><div class="h"><span class="d">${d === "long" ? "▲ L" : "▼ S"}</span><span class="s">…</span></div><div class="meter"><i style="width:0"></i></div></div>`;
+  return `<div class="sig ${d} ${S.status}" title="${S.name} · koşullar ${S.metCount}/${S.need.length}${S.status === "avoid" ? " · " + S.avoid.filter(a => a.hit).map(a => a.txt).join(", ") : ""}">
+    <div class="h"><span class="d">${d === "long" ? "▲ L" : "▼ S"}</span><span class="s">${S.label} ${fmt(S.ratio * 100, 0)}%</span></div>
+    <div class="meter"><i style="width:${S.ratio * 100}%"></i></div></div>`;
+}
+function renderWL() {
+  const mode = $("wlSort").value;
+  const list = WL.slice().sort((a, b) => mode === "best"
+    ? (Math.max(b.E ? b.E.long.rank : 0, b.E ? b.E.short.rank : 0) - Math.max(a.E ? a.E.long.rank : 0, a.E ? a.E.short.rank : 0)) : a.cap - b.cap);
+  $("wl").innerHTML = list.map(w => `<div class="wl-row ${w.sym === CUR_SYM ? "cur" : ""}" data-sym="${w.sym}">
+      <span class="rk">${w.cap}</span>
+      <span class="nm">${w.sym}<small>${w.E ? w.E.regime.label : w.err ? "alınamadı · tekrar denenecek" : SCANNING ? "sırada…" : ""}</small></span>
+      <span class="px">${usd(w.price)}<small class="${(w.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(w.ch24 || 0, 1)}</small></span>
+      <div class="sigs">${sigHTML(w.E && w.E.long, "long")}${sigHTML(w.E && w.E.short, "short")}</div></div>`).join("");
+  $("wl").querySelectorAll(".wl-row").forEach(r => r.onclick = () => { $("sym").value = r.dataset.sym; run(r.dataset.sym); schedule(); });
+}
+function scheduleScan() {
+  clearInterval(SCAN_TIMER); const m = +$("scanEvery").value; store.set("kta_scan", m);
+  if (m > 0) { SCAN_NEXT = Date.now() + m * 60000; SCAN_TIMER = setInterval(() => { SCAN_NEXT = Date.now() + m * 60000; scan(); }, m * 60000); }
+  else SCAN_NEXT = 0;
+}
+
+/* ---------- seçili coin otomatik güncelleme ---------- */
+function schedule() {
+  clearInterval(TIMER); const m = +$("every").value; store.set("kta_every", m);
+  if (m > 0) { NEXT_AT = Date.now() + m * 60000; TIMER = setInterval(() => { NEXT_AT = Date.now() + m * 60000; run(CUR_SYM, true); }, m * 60000); }
+  else NEXT_AT = 0;
+  tick();
+}
+function tick() {
+  const on = NEXT_AT > 0; $("live").classList.toggle("on", on);
+  if (!on) { $("liveTxt").textContent = "kapalı"; return; }
+  const s = Math.max(0, Math.round((NEXT_AT - Date.now()) / 1000));
+  $("liveTxt").textContent = `canlı · ${CUR_SYM || ""} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+setInterval(tick, 1000);
+
+/* ---------- akış ---------- */
+async function run(sym, auto) {
+  sym = (sym || "").trim().toUpperCase();
+  if (!sym || BUSY) return;
+  BUSY = true;
+  const st = $("status"); st.className = "status"; $("go").disabled = true;
+  try {
+    if (!auto) st.textContent = sym + " aranıyor…";
+    const { id, name } = IDS[sym] || (IDS[sym] = await resolveId(sym));
+    if (!auto) st.textContent = name + " verisi çekiliyor…";
+    const [ohlc, chart] = await Promise.all([
+      getJSON(`${API}/coins/${id}/ohlc?vs_currency=usd&days=30`, 1),
+      getJSON(`${API}/coins/${id}/market_chart?vs_currency=usd&days=30&interval=daily`, 1)]);
+    if (!Array.isArray(ohlc) || ohlc.length < WARMUP + 20) throw new Error("Yeterli mum verisi gelmedi (" + (ohlc ? ohlc.length : 0) + ").");
+    CUR_SYM = sym;
+    rows = compute(ohlc.map(([t, o, h, l, c]) => ({ t, o, h, l, c })));
+    view = rows;
+    const ds = dailyStats(chart.prices);
+    LAST_PRICE = chart.prices.length ? chart.prices[chart.prices.length - 1][1] : rows[rows.length - 1].c;
+    const disp = name.length > 5 && name.toUpperCase() !== sym ? name : (KNOWN[sym] ? KNOWN[sym].replace(/-.*/, "").replace(/^./, m => m.toUpperCase()) : name);
+    $("out").style.display = "block";
+    $("priceTitle").textContent = disp + " · fiyat ve Bollinger bantları";
+    PLAN = engine(rows);
+    checkAlerts(sym, PLAN, LAST_PRICE, rows, "main");
+    paperUpdate(sym, PLAN, rows, LAST_PRICE, name); MAIN_T = Date.now();
+    const wr = WL.find(w => w.sym === sym); if (wr) Object.assign(wr, { E: PLAN, err: null, mainT: Date.now(), price: LAST_PRICE });
+    analyze(disp, sym, ds);
+    renderPlan(PLAN, sym);
+    drawCharts(disp);
+    renderWL();
+    st.textContent = `${disp} (${sym}) · ${auto ? "otomatik güncellendi" : "güncellendi"} ${new Date().toLocaleTimeString("tr-TR")} · anlık ${usd(LAST_PRICE)}`;
+    history.replaceState(null, "", "#" + sym);
+  } catch (e) {
+    st.className = "status err"; st.textContent = (auto ? "Otomatik güncelleme başarısız: " : "") + (e.message || String(e)) + (auto ? " Sonraki turda tekrar denenecek." : "");
+  } finally { $("go").disabled = false; BUSY = false; tick(); }
+}
+$("f").addEventListener("submit", e => { e.preventDefault(); run($("sym").value); schedule(); });
+$("every").addEventListener("change", schedule);
+$("scanEvery").addEventListener("change", () => { scheduleScan(); if (+$("scanEvery").value && !SCANNING && Date.now() - LAST_SCAN > 5 * 60000) scan(); });
+$("scanNow").addEventListener("click", scan);
+$("wlSort").addEventListener("change", renderWL);
+$("testBeep").addEventListener("click", () => { audioOn(); beep("entry"); setTimeout(() => beep("target"), 1100); setTimeout(() => beep("stop"), 2200); });
+$("every").value = String(store.get("kta_every", 0));
+const keyLabel = () => { $("keyBtn").textContent = CG_KEY() ? "🔑 API ✓" : "🔑 API"; };
+$("keyBtn").addEventListener("click", () => {
+  const v = prompt("CoinGecko ücretsiz Demo API anahtarın (CG-…). Anahtarsız istek sınırı dakikada ~5'tir; anahtarla tarama çok daha hızlı ve sorunsuz olur.\nSilmek için boş bırak:", CG_KEY());
+  if (v === null) return; try { localStorage.setItem("kta_cgkey", v.trim()); } catch (e) {} keyLabel(); });
+keyLabel();
+$("paperThr").value = String(store.get("kta_thr", 1));
+$("paperThr").addEventListener("change", () => store.set("kta_thr", +$("paperThr").value));
+$("perfOpen").addEventListener("click", openPerf);
+renderPerfMini();
+$("scanEvery").value = String(store.get("kta_scan", 30));
+const start = (location.hash || "").slice(1) || "BTC"; $("sym").value = start;
+run(start).then(() => { schedule(); scheduleScan(); if (+$("scanEvery").value) setTimeout(scan, 1500); });
+</script>
+</body>
+</html>

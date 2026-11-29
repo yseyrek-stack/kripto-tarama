@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kripto Tarama · Bulut Paneli</title>
+<style>
+:root{color-scheme:light;--s0:#f3f4f6;--s1:#fff;--s2:#f7f7f8;--b:#e3e4e8;--g:#ececef;--t:#17181c;--t2:#6b6e76;--good:#0a7d24;--bad:#c62828;--warn:#a86b00;--long:#0a8a3a;--short:#d23b3b;--lbg:rgba(10,138,58,.09);--sbg:rgba(210,59,59,.08);--acc:#257de0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--s0:#0e0f12;--s1:#17181c;--s2:#1d1f24;--b:#2a2c33;--g:#23252b;--t:#eceef2;--t2:#9a9ea8;--good:#3cc35a;--bad:#f06a6a;--warn:#e0a526;--long:#36c26a;--short:#f06a6a;--lbg:rgba(54,194,106,.12);--sbg:rgba(240,106,106,.12);--acc:#338ced}}
+*{box-sizing:border-box}body{margin:0;background:var(--s0);color:var(--t);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:#17181c;color:#eceef2;position:sticky;top:0;z-index:5}header .in{max-width:1400px;margin:0 auto;padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header b{letter-spacing:.02em}header .u{color:#9a9ea8;font-size:12.5px}header .u.old{color:#f0a526}
+main{max-width:1400px;margin:0 auto;padding:14px 16px 50px}
+.card{background:var(--s1);border:1px solid var(--b);border-radius:12px;padding:14px 16px;margin-bottom:14px}.card h2{font-size:15px;margin:0 0 2px}.hint{color:var(--t2);font-size:12.5px;margin:0 0 10px}
+.k{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-bottom:12px}@media(max-width:1000px){.k{grid-template-columns:repeat(4,1fr)}}@media(max-width:520px){.k{grid-template-columns:repeat(2,1fr)}}
+.k div{background:var(--s2);border:1px solid var(--b);border-radius:10px;padding:8px 10px}.k b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.k span{font-size:11.5px;color:var(--t2)}
+.coins{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;align-items:start}
+.coin{border:1px solid var(--b);border-radius:10px;padding:10px 12px;background:var(--s2)}
+.coin .top{display:flex;justify-content:space-between;align-items:baseline}.coin .top b{font-size:15px}.coin .top small{color:var(--t2);margin-left:5px}
+.coin .px{font-variant-numeric:tabular-nums;text-align:right}.coin .px small{display:block;font-size:12px}
+.sigs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.sig{border:1px solid var(--b);border-radius:8px;padding:5px 8px;font-size:12px;cursor:pointer;background:var(--s1)}
+.sig .h{display:flex;justify-content:space-between;font-weight:700}.sig.long .d{color:var(--long)}.sig.short .d{color:var(--short)}
+.sig .m{height:4px;background:var(--g);border-radius:2px;overflow:hidden;margin-top:4px}.sig .m i{display:block;height:100%}.sig.long .m i{background:var(--long)}.sig.short .m i{background:var(--short)}
+.sig.ready.long{border-color:var(--long);background:var(--lbg)}.sig.ready.short{border-color:var(--short);background:var(--sbg)}.sig.avoid{opacity:.55}.sig .s{color:var(--t2)}
+.det{display:none;margin-top:8px;font-size:12.5px;border-top:1px solid var(--g);padding-top:8px}.det.on{display:block}
+.det .lv{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 0;font-variant-numeric:tabular-nums}.det .lv div{background:var(--s1);border:1px solid var(--b);border-radius:6px;padding:3px 5px}.det .lv span{display:block;color:var(--t2);font-size:11px}
+.det ul{margin:4px 0;padding-left:16px}.det li.ok{color:var(--good)}.det li.no{color:var(--t2)}.det .av{color:var(--bad)}
+.up{color:var(--good)}.dn{color:var(--bad)}.mut{color:var(--t2)}
+.f{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;color:var(--t2);font-size:12.5px}
+select,button{font:inherit;padding:5px 9px;border-radius:7px;border:1px solid var(--b);background:var(--s1);color:var(--t)}button{cursor:pointer;font-weight:600}
+.tw{overflow:auto;border:1px solid var(--b);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12.5px}th,td{padding:6px 8px;border-bottom:1px solid var(--g);text-align:right;white-space:nowrap}
+th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th:nth-child(-n+4),td:nth-child(-n+4){text-align:left}
+.L{color:var(--long);font-weight:700}.S{color:var(--short);font-weight:700}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid currentColor}.tag.o{color:var(--acc)}.tag.h{color:var(--warn)}.tag.c{color:var(--t2)}
+.vok{color:var(--good);font-weight:700}.vno{color:var(--bad);font-weight:700}.vnt{color:var(--t2);font-weight:700}
+.note{color:var(--t2);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+<header><div class="in"><b>KRİPTO TARAMA · BULUT</b><span class="u" id="upd">yükleniyor…</span><a href="canli.html" style="margin-left:auto;color:#8fc1ff;font-size:13px;text-decoration:none">Canlı analiz sayfası →</a></div></header>
+<main>
+  <div class="card">
+    <h2>Top 10 — long / short kurulumları</h2>
+    <p class="hint">Bulutta her ~15 dakikada bir güncellenir. Yüzde = kurulumun giriş koşullarından kaçının sağlandığı (olasılık değildir). Bir kutuya dokun → plan detayı.</p>
+    <div class="coins" id="coins"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sinyal performansı — sanal işlemler</h2>
+    <p class="hint" id="thrInfo"></p>
+    <div class="f">
+      <label>Coin <select id="fC"><option value="">Tümü</option></select></label>
+      <label>Yön <select id="fD"><option value="">Tümü</option><option value="long">Long</option><option value="short">Short</option></select></label>
+      <label>Durum <select id="fS"><option value="">Tümü</option><option value="open">Açık</option><option value="closed">Kapalı</option></select></label>
+      <label>Sonuç <select id="fR"><option value="">Tümü</option><option value="win">Kâr / doğru</option><option value="loss">Zarar / yanlış</option><option value="be">Başa baş</option></select></label>
+      <label>Kurulum <select id="fK"><option value="">Tümü</option></select></label>
+      <button id="csv">CSV indir</button>
+    </div>
+    <div class="k" id="kpi"></div>
+    <div class="tw"><table id="t"></table></div>
+    <p class="note">Sanal işlem: eşiği geçen ve ENGEL'i olmayan kurulum, o anki fiyattan "girilmiş" sayılır. Hedef 1'de yarısı kapanır ve stop girişe çekilir; kalan Hedef 2'de veya başa başta kapanır; 7 günde sonuçlanmazsa piyasadan kapatılır.
+      Stop ve hedef aynı 4s mumda görülürse STOP sayılır. Komisyon, fonlama ve kayma dahil değildir. 1R = giriş ile stop arası mesafe. Yatırım tavsiyesi değildir.</p>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = (x, d) => { if (x == null || !isFinite(x)) return "–"; if (d == null) d = Math.abs(x) >= 1000 ? 0 : Math.abs(x) >= 1 ? 2 : Math.abs(x) >= 0.01 ? 4 : 8; if (x === 0) d = Math.min(d, 2);
+  return x.toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d }); };
+const usd = x => "$" + fmt(x), pct = (x, d = 1) => (x > 0 ? "+" : "") + fmt(x, d) + "%";
+const r = x => x == null || !isFinite(x) ? "–" : (x >= 0 ? "+" : "") + fmt(x, 2) + "R";
+let LATEST = null, PAPER = [];
+
+async function load() {
+  try {
+    const [a, b] = await Promise.all([fetch("data/latest.json?" + Date.now()).then(x => x.json()), fetch("data/paper.json?" + Date.now()).then(x => x.json()).catch(() => [])]);
+    LATEST = a; PAPER = b; render();
+  } catch (e) { $("upd").textContent = "Veri henüz yok — ilk tarama çalıştıktan sonra burada görünecek."; }
+}
+function render() {
+  const age = (Date.now() - LATEST.updated) / 60000;
+  $("upd").textContent = `son tarama ${new Date(LATEST.updated).toLocaleString("tr-TR")} (${fmt(age, 0)} dk önce)` + (age > 60 ? " · ⚠ tarama gecikmiş" : "");
+  $("upd").classList.toggle("old", age > 60);
+  $("thrInfo").textContent = `Kayıt eşiği: ${LATEST.thr >= 1 ? "4/4 (HAZIR)" : "≥ %" + fmt(LATEST.thr * 100, 0)} · ENGEL olanlar kaydedilmez`;
+  $("coins").innerHTML = LATEST.coins.map(c => `<div class="coin">
+    <div class="top"><div><b>${c.sym}</b><small>#${c.rank} · ${c.err ? "veri alınamadı" : c.regime}</small></div><div class="px">${usd(c.price)}<small class="${(c.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(c.ch24 || 0)}</small></div></div>
+    ${c.long ? `<div class="sigs">${sig(c, "long")}${sig(c, "short")}</div><div class="det" id="det-${c.sym}"></div>` : ""}</div>`).join("");
+  document.querySelectorAll(".sig").forEach(el => el.onclick = () => showDet(el.dataset.sym, el.dataset.d));
+  renderPerf();
+}
+function sig(c, d) { const S = c[d];
+  return `<div class="sig ${d} ${S.status}" data-sym="${c.sym}" data-d="${d}"><div class="h"><span class="d">${d === "long" ? "▲ LONG" : "▼ SHORT"}</span><span class="s">${S.label} ${fmt(S.ratio * 100, 0)}%</span></div><div class="m"><i style="width:${S.ratio * 100}%"></i></div></div>`; }
+function showDet(sym, d) {
+  const c = LATEST.coins.find(x => x.sym === sym), S = c[d], el = $("det-" + sym);
+  if (el.classList.contains("on") && el.dataset.d === d) { el.classList.remove("on"); return; }
+  el.dataset.d = d; el.classList.add("on");
+  el.innerHTML = `<b class="${d === "long" ? "L" : "S"}">${d === "long" ? "LONG" : "SHORT"}</b> · ${S.name}<div class="mut">${S.why}</div>
+    <div class="lv"><div><span>Giriş</span>${fmt(S.entry)}</div><div><span>Stop</span>${fmt(S.stop)}</div><div><span>H1 · ${fmt(S.rr1, 1)}R</span>${fmt(S.t1)}</div><div><span>H2 · ${fmt(S.rr2, 1)}R</span>${fmt(S.t2)}</div></div>
+    <ul>${S.need.map(n => `<li class="${n.met ? "ok" : "no"}">${n.met ? "✓" : "○"} ${n.txt} <span class="mut">(${n.note})</span></li>`).join("")}</ul>
+    ${S.avoid.length ? `<div class="av">✕ Engel: ${S.avoid.join(" · ")}</div>` : ""}<div class="mut">${S.invalid}</div>`;
+}
+function stats(list) {
+  const cl = list.filter(p => p.state === "closed"), w = cl.filter(p => p.resR > 0.01), l = cl.filter(p => p.resR < -0.01), sum = a => a.reduce((x, p) => x + p.resR, 0);
+  return { n: list.length, open: list.length - cl.length, closed: cl.length, win: w.length, loss: l.length, be: cl.length - w.length - l.length,
+    wr: cl.length ? w.length / cl.length * 100 : null, tot: sum(cl), avg: cl.length ? sum(cl) / cl.length : null, openR: sum(list.filter(p => p.state !== "closed")), pf: l.length ? sum(w) / Math.abs(sum(l)) : null };
+}
+function filtered() {
+  const v = id => $(id).value, c = v("fC"), dir = v("fD"), st = v("fS"), rs = v("fR"), k = v("fK");
+  return PAPER.filter(p => (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) && (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
+    (!rs || (p.state === "closed" && (rs === "win" ? p.resR > 0.01 : rs === "loss" ? p.resR < -0.01 : Math.abs(p.resR) <= 0.01)))).sort((a, b) => b.openT - a.openT);
+}
+function renderPerf() {
+  const fill = (id, vals) => { const el = $(id), cur = el.value; el.innerHTML = `<option value="">Tümü</option>` + vals.map(x => `<option ${x === cur ? "selected" : ""}>${x}</option>`).join(""); };
+  fill("fC", [...new Set(PAPER.map(p => p.sym))].sort()); fill("fK", [...new Set(PAPER.map(p => p.setup))].sort());
+  const list = filtered(), s = stats(list);
+  $("kpi").innerHTML = [[s.n, "işlem (filtreli)"], [s.open, "açık"], [s.closed, "kapalı"], [s.wr == null ? "–" : "%" + fmt(s.wr, 0), `doğru (${s.win}✓ ${s.loss}✕ ${s.be}=)`],
+    [r(s.avg), "ortalama"], [s.closed ? r(s.tot) : "–", "toplam (kapanan)"], [s.pf == null ? "–" : fmt(s.pf, 2), "kâr faktörü"], [s.open ? r(s.openR) : "–", "açıklarda"]]
+    .map(([b, t]) => `<div><b>${b}</b><span>${t}</span></div>`).join("");
+  const dtf = t => new Date(t).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const dur = p => { const m = ((p.exitT || Date.now()) - p.openT) / 60000; return m < 60 ? fmt(m, 0) + " dk" : m < 1440 ? fmt(m / 60, 1) + " sa" : fmt(m / 1440, 1) + " g"; };
+  const tag = p => p.state === "closed" ? `<span class="tag c">Kapalı · ${p.exitWhy}</span>` : p.state === "t1" ? `<span class="tag h">Açık · H1 alındı</span>` : `<span class="tag o">Açık</span>`;
+  const ver = p => p.state !== "closed" ? `<span class="mut">—</span>` : p.resR > 0.01 ? `<span class="vok">✓ Doğru</span>` : p.resR < -0.01 ? `<span class="vno">✕ Yanlış</span>` : `<span class="vnt">= Başa baş</span>`;
+  $("t").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Yön</th><th>Kurulum</th><th>Skor</th><th>Giriş</th><th>Stop</th><th>H1</th><th>H2</th><th>Son / çıkış</th><th>Durum</th><th>Sonuç</th><th>K/Z</th><th>Değerlendirme</th><th>Süre</th></tr></thead><tbody>` +
+    (list.length ? list.map(p => `<tr><td>${dtf(p.openT)}</td><td><b>${p.sym}</b></td><td class="${p.dir === "long" ? "L" : "S"}">${p.dir === "long" ? "▲ LONG" : "▼ SHORT"}</td><td>${p.setup}<br><span class="mut">${p.regime}</span></td>
+      <td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td><td>${fmt(p.t1)}</td><td>${fmt(p.t2)}</td>
+      <td>${fmt(p.state === "closed" ? p.exitPx : p.last)}</td><td>${tag(p)}</td><td class="${p.resR > 0.01 ? "up" : p.resR < -0.01 ? "dn" : ""}">${r(p.resR)}</td>
+      <td class="${p.pnl > 0 ? "up" : p.pnl < 0 ? "dn" : ""}">${pct(p.pnl, 2)}</td><td>${ver(p)}</td><td>${dur(p)}</td></tr>`).join("")
+      : `<tr><td colspan="15" class="mut" style="text-align:center;padding:22px">Kayıt yok. Bir kurulum eşiği geçtiğinde sanal işlem burada görünür.</td></tr>`) + "</tbody>";
+}
+["fC", "fD", "fS", "fR", "fK"].forEach(id => $(id).onchange = renderPerf);
+$("csv").onclick = () => {
+  const head = ["acilis", "coin", "yon", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
+  const rows = filtered().map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2, p.state === "closed" ? p.exitPx : p.last,
+    p.state, p.exitWhy || "", (+p.resR).toFixed(3), (+p.pnl).toFixed(3)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(";"));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + head.join(";") + "\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" }));
+  a.download = "sanal-islemler.csv"; document.body.appendChild(a); a.click(); a.remove(); };
+load(); setInterval(load, 5 * 60000);
+</script>
+</body>
+</html>

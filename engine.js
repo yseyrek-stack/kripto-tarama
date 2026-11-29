@@ -211,8 +211,9 @@ function paperStep(p, R, price, now, events = []) {
   p.obs = (p.obs || []).concat([[now, price]]).slice(-400);       // her kontroldeki anlık fiyat (zaman sıralı)
   // başlangıç durumundan, açılıştan SONRA başlayan mumlar + gözlenen uç fiyatlarla yeniden hesapla
   let state = "open", stop = p.stop0, exit = null;
+  // açılıştan SONRA başlayan 4s mumlar + açılış mumunun içi için 5 dk'lık fiyatlar (obs0) + her kontroldeki anlık fiyat
   const bars = R.filter(r => r.t - CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t }))
-    .concat(p.obs.map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
+    .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h;
     if (state === "open") {

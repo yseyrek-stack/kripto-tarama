@@ -28,7 +28,7 @@ const writeJSON = (f, o) => fs.writeFileSync(f, JSON.stringify(o));
 let calls = 0, lastReq = 0;
 
 async function get(url, retries = 2) {
-  if (MOCK) { calls++; const m = url.match(/coins\/markets/) ? "markets" : url.match(/coins\/([^/]+)\/market_chart/) ? url.match(/coins\/([^/]+)\//)[1] + "-daily" : url.match(/coins\/([^/]+)\/ohlc/)[1];
+  if (MOCK) { calls++; const m = url.match(/coins\/markets/) ? "markets" : url.match(/coins\/([^/]+)\/market_chart/) ? url.match(/coins\/([^/]+)\//)[1] + (/days=1(&|$)/.test(url) ? "-5m" : "-daily") : url.match(/coins\/([^/]+)\/ohlc/)[1];
     return readJSON(path.join(MOCK, m + ".json"), null); }
   const w = lastReq + GAP - Date.now(); if (w > 0) await sleep(w); lastReq = Date.now();
   calls++;
@@ -111,6 +111,13 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
             (blocked.length ? `\nFiltre engeli: ${blocked.join(", ")}` : ""));
         }
       }
+      // açılış mumu kapanmış işlemler için o mumun içini 5 dk'lık fiyatlarla bir kez doldur
+      const need0 = paper.filter(p => p.sym === sym && p.state !== "closed" && !p.obs0done && NOW >= Math.ceil(p.openT / M.CANDLE_MS) * M.CANDLE_MS);
+      if (need0.length) try {
+        const m5 = await get(`${API}/coins/${c.id}/market_chart?vs_currency=usd&days=1`);
+        need0.forEach(p => { const end = Math.ceil(p.openT / M.CANDLE_MS) * M.CANDLE_MS;
+          p.obs0 = m5.prices.filter(([t]) => t > p.openT && t <= end + 300000); p.obs0done = true; });
+      } catch (e) { console.log(sym, "5 dk veri alınamadı:", e.message); }
       // sanal işlemler: güncelle
       const ev = [];
       paper.filter(p => p.sym === sym && p.state !== "closed").forEach(p => { p.atr0 = p.atr0 || R[R.length - 1].atr; V.step(p, R, price, NOW, ev); });

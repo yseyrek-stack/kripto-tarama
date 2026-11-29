@@ -885,14 +885,42 @@ function paperUpdate(sym, E, R, price, name) {
   renderPerfMini(); renderPerf();
 }
 
+/* Açılış mumu kapandıktan sonra, o mumun içini 5 dk'lık fiyatlarla bir kez doldurur
+   (açılıştan hemen sonra stopa/hedefe değip dönen hareketler kaçmasın). */
+async function fillObs0(sym, id) {
+  const now = Date.now(), need = PAPER.filter(p => p.sym === sym && p.state !== "closed" && !p.obs0done && now >= Math.ceil(p.openT / CANDLE_MS) * CANDLE_MS);
+  if (!need.length || !id) return;
+  try {
+    const m5 = await getJSON(`${API}/coins/${id}/market_chart?vs_currency=usd&days=1`, 1);
+    need.forEach(p => { const end = Math.ceil(p.openT / CANDLE_MS) * CANDLE_MS;
+      p.obs0 = m5.prices.filter(([t]) => t > p.openT && t <= end + 300000); p.obs0done = true; });
+    store.set("kta_paper", PAPER);
+  } catch (e) {}
+}
+/* Ekranda veya taramada olmayan coinlerdeki açık işlemleri de güncel tutar. */
+async function refreshOrphans() {
+  const now = Date.now(), syms = [...new Set(PAPER.filter(p => p.state !== "closed" && now - (p.lastT || 0) > 20 * 60000).map(p => p.sym))];
+  for (const sym of syms) {
+    try {
+      const { id } = IDS[sym] || (IDS[sym] = await resolveId(sym));
+      await fillObs0(sym, id);
+      const ohlc = await getJSON(`${API}/coins/${id}/ohlc?vs_currency=usd&days=30`, 1);
+      const R = compute(ohlc.map(([t, o, h, l, c]) => ({ t, o, h, l, c }))), price = R[R.length - 1].c;
+      PAPER.filter(p => p.sym === sym && p.state !== "closed").forEach(p => paperStep(p, R, price, Date.now()));
+    } catch (e) {}
+  }
+  if (syms.length) { store.set("kta_paper", PAPER); renderPerfMini(); renderPerf(); }
+}
+
 function paperStep(p, R, price, now) {
   const sg = p.dir === "long" ? 1 : -1;
   p.hi = Math.max(p.hi, price); p.lo = Math.min(p.lo, price); p.last = price; p.lastT = now;
   p.obs = (p.obs || []).concat([[now, price]]).slice(-400);       // her kontroldeki anlık fiyat (zaman sıralı)
   // başlangıç durumundan, açılıştan SONRA başlayan mumlar + gözlenen uç fiyatlarla yeniden hesapla
   let state = "open", stop = p.stop0, exit = null;
+  // açılıştan SONRA başlayan 4s mumlar + açılış mumunun içi için 5 dk'lık fiyatlar (obs0) + her kontroldeki anlık fiyat
   const bars = R.filter(r => r.t - CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t }))
-    .concat(p.obs.map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
+    .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h;
     if (state === "open") {
@@ -1049,6 +1077,7 @@ async function scan() {
         const E = engine(R);
         Object.assign(w, { E, err: null, t: Date.now() });
         checkAlerts(w.sym, E, w.price || R[R.length - 1].c, R, "scan");
+        await fillObs0(w.sym, w.id);
         paperUpdate(w.sym, E, R, w.price || R[R.length - 1].c, w.name);
       } catch (e) { w.err = e.message || "hata"; }
       renderWL();
@@ -1121,6 +1150,7 @@ async function run(sym, auto) {
     $("priceTitle").textContent = disp + " · fiyat ve Bollinger bantları";
     PLAN = engine(rows);
     checkAlerts(sym, PLAN, LAST_PRICE, rows, "main");
+    await fillObs0(sym, id);
     paperUpdate(sym, PLAN, rows, LAST_PRICE, name); MAIN_T = Date.now();
     const wr = WL.find(w => w.sym === sym); if (wr) Object.assign(wr, { E: PLAN, err: null, mainT: Date.now(), price: LAST_PRICE });
     analyze(disp, sym, ds);
@@ -1132,6 +1162,7 @@ async function run(sym, auto) {
   } catch (e) {
     st.className = "status err"; st.textContent = (auto ? "Otomatik güncelleme başarısız: " : "") + (e.message || String(e)) + (auto ? " Sonraki turda tekrar denenecek." : "");
   } finally { $("go").disabled = false; BUSY = false; tick(); }
+  refreshOrphans();
 }
 $("f").addEventListener("submit", e => { e.preventDefault(); run($("sym").value); schedule(); });
 $("every").addEventListener("change", schedule);

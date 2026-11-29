@@ -51,7 +51,7 @@ function paperStepTrail(p, R, price, now, events = []) {
   p.obs = (p.obs || []).concat([[now, price]]).slice(-400);
   const lastAtr = R.length ? R[R.length - 1].atr : p.atr0;
   const bars = R.filter(r => r.t - M.CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t, atr: r.atr }))
-    .concat(p.obs.map(([t, px]) => ({ h: px, l: px, t, atr: lastAtr }))).sort((a, b) => a.t - b.t);
+    .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t, atr: lastAtr }))).sort((a, b) => a.t - b.t);
   let state = "open", stop = p.stop0, exit = null, ext = p.entry;
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h, atr = b.atr || p.atr0;

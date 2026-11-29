@@ -56,6 +56,10 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
   let paper = readJSON(path.join(DATA, "paper.json"), []);
   paper.forEach(p => { p.variant = p.variant || "temel"; p.exitMode = p.exitMode || "fixed"; });   // eski kayıtlar
   const prev = readJSON(path.join(DATA, "latest.json"), { coins: [] });
+  // çift tetiklemeye karşı: son tarama çok yeniyse hiçbir şey yapma (GitHub zamanlaması + dış tetikleyici aynı anda gelebilir)
+  const MIN_GAP = parseFloat(process.env.MIN_INTERVAL_MIN || "8") * 60000;
+  if (!MOCK && prev.updated && NOW - prev.updated < MIN_GAP && process.env.FORCE !== "1") {
+    console.log(`Son tarama ${Math.round((NOW - prev.updated) / 60000)} dk önce yapılmış; bu tetikleme atlandı.`); return; }
   const prevStatus = Object.fromEntries(prev.coins.flatMap(c => c.long ? [[c.sym + "|long", c.long.status], [c.sym + "|short", c.short.status]] : []));
   const msgs = [], opened = {}, closed = {};
   const vname = id => (V.VARIANTS.find(v => v.id === id) || { name: id }).name;

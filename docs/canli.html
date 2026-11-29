@@ -872,7 +872,7 @@ function paperUpdate(sym, E, R, price, name) {
   if (thr > 0) ["long", "short"].forEach(d => {
     const S = E[d], sg = d === "long" ? 1 : -1;
     if (S.status === "avoid" || S.ratio < thr - 1e-9) return;
-    if (PAPER.some(p => p.sym === sym && p.dir === d && p.state !== "closed")) return;
+    if (PAPER.some(p => p.sym === sym && p.state !== "closed")) return;      // o coinde (hangi yönde olursa) açık işlem varken yenisi açılmaz
     if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) return;      // fiyat stopun ötesinde ya da hedefi geçmiş
     const Rk = sg * (price - S.stop);
     if (Rk < 0.5 * S.R) return;                                  // fiyat stopa çok yakın: risk/getiri bozulur

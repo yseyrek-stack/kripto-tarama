@@ -17,6 +17,8 @@ Aynı sinyal beş farklı kurala göre **ayrı ayrı** sanal olarak kaydedilir; 
 | İz süren stop | Hedef 1'den sonra sabit Hedef 2 yerine, görülen en uç fiyattan 2,5 ATR geride takip eden stop |
 | Hepsi birden | Günlük + BTC filtresi + iz süren stop |
 
+Bir coinde (aynı varyantta) açık sanal işlem varken, sinyal düşüp yeniden oluşsa da, yön fark etmeksizin o coinde yeni işlem açılmaz.
+
 Kurallar `variants.js` dosyasında. Günlük veri 6 saatte bir yenilenir; tüm kullanım ayda ~7.700 CoinGecko isteği (Demo sınırı 10.000).
 
 ## Kurulum (bir kez, ~10 dakika)

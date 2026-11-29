@@ -124,7 +124,7 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
         if (Rk < 0.5 * S.R) continue;                                // fiyat stopa çok yakın: risk/getiri bozulur
         for (const v of V.VARIANTS) {
           if (!V.allowed(v, d, ctx).ok) continue;
-          if (paper.some(p => p.sym === sym && p.dir === d && p.variant === v.id && p.state !== "closed")) continue;
+          if (paper.some(p => p.sym === sym && p.variant === v.id && p.state !== "closed")) continue;   // o coinde (hangi yönde olursa) açık işlem varken yenisi açılmaz
           paper.push({ id: NOW + "-" + sym + "-" + d + "-" + v.id, variant: v.id, exitMode: v.exit, sym, name: c.name, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
             regime: E.regime.label, daily: daily.key, btc: btcRegime, atr0: R[R.length - 1].atr,
             openT: NOW, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk, rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk,

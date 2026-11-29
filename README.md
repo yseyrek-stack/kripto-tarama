@@ -6,6 +6,19 @@ sonuçları **GitHub Pages** üzerindeki panelde gösterir. Bilgisayarının aç
 
 Herkese açık (public) repoda GitHub Actions ve GitHub Pages ücretsizdir.
 
+## Strateji varyantları
+Aynı sinyal beş farklı kurala göre **ayrı ayrı** sanal olarak kaydedilir; paneldeki "Varyant karşılaştırması" tablosu hangisinin daha iyi sonuç verdiğini gösterir.
+
+| Varyant | Kural |
+|---|---|
+| Temel | Mevcut kurallar, sabit Hedef 1 / Hedef 2 |
+| Günlük trend | Günlük grafikte trend tersse açılmaz (fiyat ve 20 günlük EMA, 50 günlük EMA'ya göre) |
+| BTC filtresi | BTC'nin 4 saatlik rejimi tersse altcoin işlemi açılmaz |
+| İz süren stop | Hedef 1'den sonra sabit Hedef 2 yerine, görülen en uç fiyattan 2,5 ATR geride takip eden stop |
+| Hepsi birden | Günlük + BTC filtresi + iz süren stop |
+
+Kurallar `variants.js` dosyasında. Günlük veri 6 saatte bir yenilenir; tüm kullanım ayda ~7.700 CoinGecko isteği (Demo sınırı 10.000).
+
 ## Kurulum (bir kez, ~10 dakika)
 
 ### 1. Repoyu oluştur
@@ -22,7 +35,7 @@ Anahtarsız istekler GitHub'ın paylaşımlı sunucularında sık sık sınıra 
 2. Repoda **Settings → Secrets and variables → Actions → New repository secret**
    - Name: `COINGECKO_API_KEY` · Secret: anahtarın (`CG-…`)
 
-Kullanım: ayda ~6.500 istek (Demo plan sınırı 10.000). Mumlar 2 saatte bir yenilenir, aradaki taramalarda anlık fiyat işlenir.
+Kullanım: ayda ~7.700 istek (Demo plan sınırı 10.000). 4s mumlar 2 saatte, günlük kapanışlar 6 saatte bir yenilenir; aradaki taramalarda anlık fiyat işlenir.
 
 ### 3. Yazma izni
 **Settings → Actions → General → Workflow permissions → Read and write permissions → Save**
@@ -57,11 +70,12 @@ Bir-iki dakika sonra panelde veri görünür. Sonrasında her 15 dakikada kendil
 ## Dosyalar
 ```
 engine.js                      analiz motoru (kripto-analiz.html ile AYNI kod)
+variants.js                    strateji varyantları (filtreler, iz süren stop)
 run.js                         tarama + sanal işlem + Telegram
 .github/workflows/tarama.yml   15 dakikalık zamanlama
 docs/index.html                panel (GitHub Pages)
 docs/canli.html                canlı analiz sayfası (tarayıcıda çalışır, sesli uyarılar)
-docs/data/                     latest.json, paper.json, ohlc-cache.json (bot yazar)
+docs/data/                     latest.json, paper.json, ohlc-cache.json, daily-cache.json (bot yazar)
 ```
 
 Yerelde denemek için (Node 20+): `COINGECKO_API_KEY=CG-xxx node run.js`

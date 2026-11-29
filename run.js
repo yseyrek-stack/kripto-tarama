@@ -8,6 +8,7 @@
 "use strict";
 const fs = require("fs"), path = require("path");
 const M = require("./engine.js");
+const V = require("./variants.js");
 
 const API = "https://api.coingecko.com/api/v3";
 const KEY = process.env.COINGECKO_API_KEY || "";               // ücretsiz Demo anahtarı (önerilir)
@@ -15,6 +16,7 @@ const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "", TG_CHAT = process.env.TEL
 const THR = parseFloat(process.env.PAPER_THR || "1");          // 1 = sadece 4/4 (HAZIR), 0.75 = YAKIN dahil
 const TOP_N = parseInt(process.env.TOP_N || "10", 10);
 const OHLC_MAX_AGE = parseInt(process.env.OHLC_MAX_AGE_MIN || "110", 10) * 60000;
+const DAILY_MAX_AGE = 6 * 3600e3;                               // günlük kapanışlar 6 saatte bir yenilenir
 const MOCK = process.env.MOCK_DIR || "";                        // test için: yerel JSON dosyalarından oku
 const NOW = process.env.NOW_MS ? +process.env.NOW_MS : Date.now();
 const DATA = path.join(__dirname, "docs", "data");
@@ -26,7 +28,7 @@ const writeJSON = (f, o) => fs.writeFileSync(f, JSON.stringify(o));
 let calls = 0, lastReq = 0;
 
 async function get(url, retries = 2) {
-  if (MOCK) { calls++; const m = url.match(/coins\/markets/) ? "markets" : url.match(/coins\/([^/]+)\/ohlc/)[1];
+  if (MOCK) { calls++; const m = url.match(/coins\/markets/) ? "markets" : url.match(/coins\/([^/]+)\/market_chart/) ? url.match(/coins\/([^/]+)\//)[1] + "-daily" : url.match(/coins\/([^/]+)\/ohlc/)[1];
     return readJSON(path.join(MOCK, m + ".json"), null); }
   const w = lastReq + GAP - Date.now(); if (w > 0) await sleep(w); lastReq = Date.now();
   calls++;
@@ -50,19 +52,25 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
 (async () => {
   fs.mkdirSync(DATA, { recursive: true });
   const cache = readJSON(path.join(DATA, "ohlc-cache.json"), {});
+  const dcache = readJSON(path.join(DATA, "daily-cache.json"), {});
   let paper = readJSON(path.join(DATA, "paper.json"), []);
+  paper.forEach(p => { p.variant = p.variant || "temel"; p.exitMode = p.exitMode || "fixed"; });   // eski kayıtlar
   const prev = readJSON(path.join(DATA, "latest.json"), { coins: [] });
   const prevStatus = Object.fromEntries(prev.coins.flatMap(c => c.long ? [[c.sym + "|long", c.long.status], [c.sym + "|short", c.short.status]] : []));
-  const msgs = [];
+  const msgs = [], opened = {}, closed = {};
+  const vname = id => (V.VARIANTS.find(v => v.id === id) || { name: id }).name;
 
   const mk = await get(`${API}/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=30&page=1&price_change_percentage=24h`);
   const top = mk.filter(c => { const s = (c.symbol || "").toUpperCase();
     return !M.EXCLUDE.has(s) && !(Math.abs((c.current_price || 0) - 1) < 0.03 && Math.abs(c.price_change_percentage_24h || 0) < 1); }).slice(0, TOP_N);
+  // BTC önce işlenir: altcoinlerin BTC filtresi onun rejimini kullanır
+  const order = top.map((c, i) => ({ c, rank: i + 1 })).sort((a, b) => (b.c.id === "bitcoin") - (a.c.id === "bitcoin"));
+  let btcRegime = "unknown";
 
   const coins = [];
-  for (const [i, c] of top.entries()) {
+  for (const { c, rank } of order) {
     const sym = c.symbol.toUpperCase(), price = c.current_price;
-    const out = { rank: i + 1, sym, id: c.id, name: c.name, price, ch24: c.price_change_percentage_24h };
+    const out = { rank, sym, id: c.id, name: c.name, price, ch24: c.price_change_percentage_24h };
     try {
       let ent = cache[c.id];
       if (!ent || NOW - ent.t > OHLC_MAX_AGE) { const raw = await get(`${API}/coins/${c.id}/ohlc?vs_currency=usd&days=30`); ent = cache[c.id] = { t: NOW, raw }; }
@@ -74,47 +82,76 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
       if (raw.length < M.WARMUP + 20) throw new Error("az veri");
       const R = M.compute(raw.map(([t, o, h, l, cl]) => ({ t, o, h, l, c: cl })));
       const E = M.engine(R);
-      Object.assign(out, { regime: E.regime.label, regimeTxt: E.regime.txt, long: slim(E.long), short: slim(E.short), ohlcAge: Math.round((NOW - ent.t) / 60000),
-        rsi: R[R.length - 1].rsi, bw: R[R.length - 1].bw, atrPct: R[R.length - 1].atr / price * 100 });
+
+      // günlük trend (hata olursa "bilinmiyor" — filtre engellemez)
+      let daily = { key: "unknown", label: "bilinmiyor" };
+      try {
+        let d = dcache[c.id];
+        if (!d || NOW - d.t > DAILY_MAX_AGE) { const mc = await get(`${API}/coins/${c.id}/market_chart?vs_currency=usd&days=120&interval=daily`); d = dcache[c.id] = { t: NOW, closes: mc.prices.map(x => x[1]) }; }
+        daily = V.dailyTrend(d.closes.slice(0, -1).concat([price]));
+      } catch (e) { console.log(sym, "günlük veri alınamadı:", e.message); }
+      if (c.id === "bitcoin") btcRegime = E.regime.key;
+      const ctx = { daily: daily.key, btc: btcRegime, isBTC: c.id === "bitcoin" };
+
+      const filt = d => Object.fromEntries(V.VARIANTS.map(v => [v.id, V.allowed(v, d, ctx).ok]));
+      Object.assign(out, { regime: E.regime.label, regimeKey: E.regime.key, regimeTxt: E.regime.txt, long: slim(E.long), short: slim(E.short), ohlcAge: Math.round((NOW - ent.t) / 60000),
+        rsi: R[R.length - 1].rsi, bw: R[R.length - 1].bw, atrPct: R[R.length - 1].atr / price * 100, daily: daily.key, dailyLabel: daily.label,
+        allow: { long: filt("long"), short: filt("short") } });
 
       // sinyal geçişleri
       for (const d of ["long", "short"]) {
         const S = E[d], D = d === "long" ? "LONG" : "SHORT";
-        if (S.status === "ready" && prevStatus[sym + "|" + d] !== "ready")
-          msgs.push(`${d === "long" ? "🟢" : "🔴"} <b>${sym} ${D} HAZIR</b> — ${S.name}\nGiriş ≈ ${M.usd(S.entry)} · Stop ${M.usd(S.stop)} · H1 ${M.usd(S.t1)} (R:R ${M.fmt(S.rr1, 2)})`);
+        if (S.status === "ready" && prevStatus[sym + "|" + d] !== "ready") {
+          const blocked = V.VARIANTS.filter(v => !V.allowed(v, d, ctx).ok).map(v => v.name);
+          msgs.push(`${d === "long" ? "🟢" : "🔴"} <b>${sym} ${D} HAZIR</b> — ${S.name}\nGiriş ≈ ${M.usd(S.entry)} · Stop ${M.usd(S.stop)} · H1 ${M.usd(S.t1)} (R:R ${M.fmt(S.rr1, 2)})` +
+            (blocked.length ? `\nFiltre engeli: ${blocked.join(", ")}` : ""));
+        }
       }
       // sanal işlemler: güncelle
       const ev = [];
-      paper.filter(p => p.sym === sym && p.state !== "closed").forEach(p => M.paperStep(p, R, price, NOW, ev));
-      ev.forEach(({ p }) => msgs.push(`📝 Sanal ${p.dir === "long" ? "LONG" : "SHORT"} kapandı: <b>${p.sym}</b> · ${p.exitWhy} · <b>${(p.resR >= 0 ? "+" : "") + M.fmt(p.resR, 2)}R</b> (${M.pct(p.pnl, 2)})`));
-      // sanal işlemler: aç
+      paper.filter(p => p.sym === sym && p.state !== "closed").forEach(p => { p.atr0 = p.atr0 || R[R.length - 1].atr; V.step(p, R, price, NOW, ev); });
+      ev.forEach(({ p }) => (closed[p.sym + "|" + p.dir] = closed[p.sym + "|" + p.dir] || []).push(p));
+      // sanal işlemler: aç (her varyant ayrı kayıt)
       if (THR > 0) for (const d of ["long", "short"]) {
         const S = E[d], sg = d === "long" ? 1 : -1;
         if (S.status === "avoid" || S.ratio < THR - 1e-9) continue;
-        if (paper.some(p => p.sym === sym && p.dir === d && p.state !== "closed")) continue;
         if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) continue;
         const Rk = sg * (price - S.stop);
         if (Rk < 0.5 * S.R) continue;                                // fiyat stopa çok yakın: risk/getiri bozulur
-        paper.push({ id: NOW + "-" + sym + "-" + d, sym, name: c.name, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label, regime: E.regime.label,
-          openT: NOW, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk, rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk,
-          state: "open", hi: price, lo: price, last: price, lastT: NOW, obs: [[NOW, price]], resR: 0, pnl: 0 });
-        msgs.push(`📝 Sanal ${d === "long" ? "LONG" : "SHORT"} açıldı: <b>${sym}</b> · ${S.name} · giriş ${M.usd(price)}, stop ${M.usd(S.stop)}, H1 ${M.usd(S.t1)}`);
+        for (const v of V.VARIANTS) {
+          if (!V.allowed(v, d, ctx).ok) continue;
+          if (paper.some(p => p.sym === sym && p.dir === d && p.variant === v.id && p.state !== "closed")) continue;
+          paper.push({ id: NOW + "-" + sym + "-" + d + "-" + v.id, variant: v.id, exitMode: v.exit, sym, name: c.name, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
+            regime: E.regime.label, daily: daily.key, btc: btcRegime, atr0: R[R.length - 1].atr,
+            openT: NOW, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk, rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk,
+            state: "open", hi: price, lo: price, last: price, lastT: NOW, obs: [[NOW, price]], resR: 0, pnl: 0 });
+          (opened[sym + "|" + d] = opened[sym + "|" + d] || { S, price, vs: [] }).vs.push(v.name);
+        }
       }
     } catch (e) { out.err = String(e.message || e); console.log(sym, "hata:", out.err); }
     coins.push(out);
   }
+  coins.sort((a, b) => a.rank - b.rank);
   // top 10'dan düşen coinlerdeki açık işlemler: sadece fiyatla güncelle (mum yok)
   const priceOf = Object.fromEntries(mk.map(c => [c.symbol.toUpperCase(), c.current_price]));
   paper.filter(p => p.state !== "closed" && !coins.some(c => c.sym === p.sym && !c.err) && priceOf[p.sym]).forEach(p => {
-    const ev = []; M.paperStep(p, [], priceOf[p.sym], NOW, ev); ev.forEach(({ p }) => msgs.push(`📝 Sanal kapandı: <b>${p.sym}</b> · ${p.exitWhy} · ${(p.resR >= 0 ? "+" : "") + M.fmt(p.resR, 2)}R`)); });
+    const ev = []; V.step(p, [], priceOf[p.sym], NOW, ev); ev.forEach(({ p }) => (closed[p.sym + "|" + p.dir] = closed[p.sym + "|" + p.dir] || []).push(p)); });
 
-  // önbelleği top 10 ile sınırla
+  // mesajlar: aynı coin+yön için varyantlar tek mesajda toplanır
+  for (const [k, o] of Object.entries(opened)) { const [sym, d] = k.split("|");
+    msgs.push(`📝 Sanal ${d === "long" ? "LONG" : "SHORT"} açıldı: <b>${sym}</b> · ${o.S.name}\nGiriş ${M.usd(o.price)} · Stop ${M.usd(o.S.stop)} · H1 ${M.usd(o.S.t1)}\nVaryantlar: ${o.vs.join(", ")}`); }
+  for (const [k, ps] of Object.entries(closed)) { const [sym, d] = k.split("|");
+    msgs.push(`📝 Sanal ${d === "long" ? "LONG" : "SHORT"} kapandı: <b>${sym}</b>\n` + ps.map(p => `${vname(p.variant)}: ${p.exitWhy} · <b>${(p.resR >= 0 ? "+" : "") + M.fmt(p.resR, 2)}R</b> (${M.pct(p.pnl, 2)})`).join("\n")); }
+
+  // önbellekleri top 10 ile sınırla
   Object.keys(cache).forEach(id => { if (!top.some(c => c.id === id)) delete cache[id]; });
+  Object.keys(dcache).forEach(id => { if (!top.some(c => c.id === id)) delete dcache[id]; });
   writeJSON(path.join(DATA, "ohlc-cache.json"), cache);
+  writeJSON(path.join(DATA, "daily-cache.json"), dcache);
   writeJSON(path.join(DATA, "paper.json"), paper);
-  writeJSON(path.join(DATA, "latest.json"), { updated: NOW, thr: THR, calls, coins });
+  writeJSON(path.join(DATA, "latest.json"), { updated: NOW, thr: THR, calls, btcRegime, variants: V.VARIANTS.map(v => ({ id: v.id, name: v.name, exit: v.exit })), trailAtr: V.TRAIL_ATR, coins });
   const s = M.perfStats(paper);
-  console.log(`Tamam: ${coins.filter(c => !c.err).length}/${coins.length} coin, ${calls} API isteği, ${s.n} sanal işlem (${s.open} açık), toplam ${M.fmt(s.totR || 0, 2)}R`);
-  msgs.forEach(m => console.log("  » " + m.replace(/<[^>]+>/g, "")));
+  console.log(`Tamam: ${coins.filter(c => !c.err).length}/${coins.length} coin, ${calls} API isteği, BTC rejimi ${btcRegime}, ${s.n} sanal işlem (${s.open} açık), toplam ${M.fmt(s.totR || 0, 2)}R`);
+  msgs.forEach(m => console.log("  » " + m.replace(/<[^>]+>/g, "").replace(/\n/g, " / ")));
   for (const m of msgs) await telegram(m);
 })().catch(e => { console.error(e); process.exit(1); });

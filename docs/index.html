@@ -36,6 +36,10 @@ th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th
 .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:700;border:1px solid currentColor}.tag.o{color:var(--acc)}.tag.h{color:var(--warn)}.tag.c{color:var(--t2)}
 .vok{color:var(--good);font-weight:700}.vno{color:var(--bad);font-weight:700}.vnt{color:var(--t2);font-weight:700}
 .note{color:var(--t2);font-size:12px;margin-top:10px}
+.vt{margin-bottom:12px}.vt td:first-child,.vt th:first-child{text-align:left}.vt tr.best td{background:var(--lbg)}.vt tr.sel td{font-weight:700}
+.vt tbody tr{cursor:pointer}.vt tbody tr:hover td{background:var(--s2)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.chip{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--b);color:var(--t2)}
+.chip.ok{color:var(--good);border-color:currentColor}.chip.no{color:var(--bad);border-color:currentColor}
 </style>
 </head>
 <body>
@@ -51,6 +55,7 @@ th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th
     <h2>Sinyal performansı — sanal işlemler</h2>
     <p class="hint" id="thrInfo"></p>
     <div class="f">
+      <label>Varyant <select id="fV"><option value="temel">Temel</option></select></label>
       <label>Coin <select id="fC"><option value="">Tümü</option></select></label>
       <label>Yön <select id="fD"><option value="">Tümü</option><option value="long">Long</option><option value="short">Short</option></select></label>
       <label>Durum <select id="fS"><option value="">Tümü</option><option value="open">Açık</option><option value="closed">Kapalı</option></select></label>
@@ -58,8 +63,11 @@ th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th
       <label>Kurulum <select id="fK"><option value="">Tümü</option></select></label>
       <button id="csv">CSV indir</button>
     </div>
+    <h3 style="font-size:14px;margin:4px 0 6px">Varyant karşılaştırması <span class="mut" style="font-weight:400;font-size:12px">(üstteki coin/yön/kurulum filtrelerine göre · satıra tıkla → o varyantın işlemleri)</span></h3>
+    <div class="tw vt"><table id="vt"></table></div>
     <div class="k" id="kpi"></div>
     <div class="tw"><table id="t"></table></div>
+    <p class="note"><b>Varyantlar:</b> <b>Temel</b> = mevcut kurallar · <b>Günlük trend</b> = günlük grafikte trend tersse açılmaz (20/50 günlük EMA) · <b>BTC filtresi</b> = BTC'nin 4s rejimi tersse altcoin işlemi açılmaz · <b>İz süren stop</b> = Hedef 1'den sonra sabit Hedef 2 yerine en uç fiyattan <span id="trailK">2,5</span> ATR geride takip eden stop · <b>Hepsi birden</b> = üçü birlikte. Aynı sinyal her varyant için ayrı kaydedilir; bu yüzden "Tümü" seçiliyken toplamlar aynı sinyali birden çok kez sayar.</p>
     <p class="note">Sanal işlem: eşiği geçen ve ENGEL'i olmayan kurulum, o anki fiyattan "girilmiş" sayılır. Hedef 1'de yarısı kapanır ve stop girişe çekilir; kalan Hedef 2'de veya başa başta kapanır; 7 günde sonuçlanmazsa piyasadan kapatılır.
       Stop ve hedef aynı 4s mumda görülürse STOP sayılır. Komisyon, fonlama ve kayma dahil değildir. 1R = giriş ile stop arası mesafe. Yatırım tavsiyesi değildir.</p>
   </div>
@@ -81,11 +89,13 @@ async function load() {
 }
 function render() {
   const age = (Date.now() - LATEST.updated) / 60000;
-  $("upd").textContent = `son tarama ${new Date(LATEST.updated).toLocaleString("tr-TR")} (${fmt(age, 0)} dk önce)` + (age > 60 ? " · ⚠ tarama gecikmiş" : "");
+  const br = { up: "yükseliş", down: "düşüş", range: "yatay" }[LATEST.btcRegime];
+  $("upd").textContent = `son tarama ${new Date(LATEST.updated).toLocaleString("tr-TR")} (${fmt(age, 0)} dk önce)` + (br ? ` · BTC 4s: ${br}` : "") + (age > 60 ? " · ⚠ tarama gecikmiş" : "");
+  if (LATEST.trailAtr) $("trailK").textContent = fmt(LATEST.trailAtr, 1);
   $("upd").classList.toggle("old", age > 60);
-  $("thrInfo").textContent = `Kayıt eşiği: ${LATEST.thr >= 1 ? "4/4 (HAZIR)" : "≥ %" + fmt(LATEST.thr * 100, 0)} · ENGEL olanlar kaydedilmez`;
+  $("thrInfo").textContent = `Kayıt eşiği: ${LATEST.thr >= 1 ? "4/4 (HAZIR)" : LATEST.thr <= 0 ? "kapalı" : "≥ %" + fmt(LATEST.thr * 100, 0)} · ENGEL olanlar kaydedilmez`;
   $("coins").innerHTML = LATEST.coins.map(c => `<div class="coin">
-    <div class="top"><div><b>${c.sym}</b><small>#${c.rank} · ${c.err ? "veri alınamadı" : c.regime}</small></div><div class="px">${usd(c.price)}<small class="${(c.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(c.ch24 || 0)}</small></div></div>
+    <div class="top"><div><b>${c.sym}</b><small>#${c.rank} · ${c.err ? "veri alınamadı" : c.regime}${c.dailyLabel ? `<span style="display:block;margin-left:0">günlük: ${c.dailyLabel}</span>` : ""}</small></div><div class="px">${usd(c.price)}<small class="${(c.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(c.ch24 || 0)}</small></div></div>
     ${c.long ? `<div class="sigs">${sig(c, "long")}${sig(c, "short")}</div><div class="det" id="det-${c.sym}"></div>` : ""}</div>`).join("");
   document.querySelectorAll(".sig").forEach(el => el.onclick = () => showDet(el.dataset.sym, el.dataset.d));
   renderPerf();
@@ -99,21 +109,32 @@ function showDet(sym, d) {
   el.innerHTML = `<b class="${d === "long" ? "L" : "S"}">${d === "long" ? "LONG" : "SHORT"}</b> · ${S.name}<div class="mut">${S.why}</div>
     <div class="lv"><div><span>Giriş</span>${fmt(S.entry)}</div><div><span>Stop</span>${fmt(S.stop)}</div><div><span>H1 · ${fmt(S.rr1, 1)}R</span>${fmt(S.t1)}</div><div><span>H2 · ${fmt(S.rr2, 1)}R</span>${fmt(S.t2)}</div></div>
     <ul>${S.need.map(n => `<li class="${n.met ? "ok" : "no"}">${n.met ? "✓" : "○"} ${n.txt} <span class="mut">(${n.note})</span></li>`).join("")}</ul>
-    ${S.avoid.length ? `<div class="av">✕ Engel: ${S.avoid.join(" · ")}</div>` : ""}<div class="mut">${S.invalid}</div>`;
+    ${S.avoid.length ? `<div class="av">✕ Engel: ${S.avoid.join(" · ")}</div>` : ""}<div class="mut">${S.invalid}</div>` +
+    (c.allow ? `<div class="chips">${(LATEST.variants || []).map(v => `<span class="chip ${c.allow[d][v.id] ? "ok" : "no"}">${c.allow[d][v.id] ? "✓" : "✕"} ${v.name}</span>`).join("")}</div>` : "");
 }
 function stats(list) {
   const cl = list.filter(p => p.state === "closed"), w = cl.filter(p => p.resR > 0.01), l = cl.filter(p => p.resR < -0.01), sum = a => a.reduce((x, p) => x + p.resR, 0);
   return { n: list.length, open: list.length - cl.length, closed: cl.length, win: w.length, loss: l.length, be: cl.length - w.length - l.length,
     wr: cl.length ? w.length / cl.length * 100 : null, tot: sum(cl), avg: cl.length ? sum(cl) / cl.length : null, openR: sum(list.filter(p => p.state !== "closed")), pf: l.length ? sum(w) / Math.abs(sum(l)) : null };
 }
-function filtered() {
-  const v = id => $(id).value, c = v("fC"), dir = v("fD"), st = v("fS"), rs = v("fR"), k = v("fK");
-  return PAPER.filter(p => (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) && (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
+function filtered(skipVariant) {
+  const v = id => $(id).value, c = v("fC"), dir = v("fD"), st = v("fS"), rs = v("fR"), k = v("fK"), vr = skipVariant ? "" : v("fV");
+  return PAPER.filter(p => (!vr || (p.variant || "temel") === vr) && (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) && (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
     (!rs || (p.state === "closed" && (rs === "win" ? p.resR > 0.01 : rs === "loss" ? p.resR < -0.01 : Math.abs(p.resR) <= 0.01)))).sort((a, b) => b.openT - a.openT);
 }
 function renderPerf() {
   const fill = (id, vals) => { const el = $(id), cur = el.value; el.innerHTML = `<option value="">Tümü</option>` + vals.map(x => `<option ${x === cur ? "selected" : ""}>${x}</option>`).join(""); };
   fill("fC", [...new Set(PAPER.map(p => p.sym))].sort()); fill("fK", [...new Set(PAPER.map(p => p.setup))].sort());
+  const VARS = (LATEST && LATEST.variants) || [{ id: "temel", name: "Temel" }];
+  { const el = $("fV"), cur = el.value || "temel";
+    el.innerHTML = VARS.map(x => `<option value="${x.id}" ${x.id === cur ? "selected" : ""}>${x.name}</option>`).join("") + `<option value="" ${cur === "" ? "selected" : ""}>Tümü</option>`; }
+  const base = filtered(true), rowsV = VARS.map(x => ({ x, s: stats(base.filter(p => (p.variant || "temel") === x.id)) }));
+  const bestAvg = Math.max(...rowsV.filter(r => r.s.closed >= 5).map(r => r.s.avg));
+  $("vt").innerHTML = `<thead><tr><th>Varyant</th><th>İşlem</th><th>Açık</th><th>Kapalı</th><th>Doğru</th><th>Ort. sonuç</th><th>Toplam</th><th>Kâr faktörü</th></tr></thead><tbody>` +
+    rowsV.map(({ x, s }) => `<tr data-v="${x.id}" class="${$("fV").value === x.id ? "sel" : ""} ${s.closed >= 5 && s.avg === bestAvg ? "best" : ""}"><td>${x.name}</td><td>${s.n}</td><td>${s.open}</td><td>${s.closed}</td>
+      <td>${s.wr == null ? "–" : "%" + fmt(s.wr, 0)}</td><td class="${s.avg > 0 ? "up" : s.avg < 0 ? "dn" : ""}">${r(s.avg)}</td><td class="${s.tot > 0 ? "up" : s.tot < 0 ? "dn" : ""}">${s.closed ? r(s.tot) : "–"}</td>
+      <td>${s.pf == null ? "–" : fmt(s.pf, 2)}</td></tr>`).join("") + "</tbody>";
+  $("vt").querySelectorAll("tbody tr").forEach(tr => tr.onclick = () => { $("fV").value = tr.dataset.v; renderPerf(); });
   const list = filtered(), s = stats(list);
   $("kpi").innerHTML = [[s.n, "işlem (filtreli)"], [s.open, "açık"], [s.closed, "kapalı"], [s.wr == null ? "–" : "%" + fmt(s.wr, 0), `doğru (${s.win}✓ ${s.loss}✕ ${s.be}=)`],
     [r(s.avg), "ortalama"], [s.closed ? r(s.tot) : "–", "toplam (kapanan)"], [s.pf == null ? "–" : fmt(s.pf, 2), "kâr faktörü"], [s.open ? r(s.openR) : "–", "açıklarda"]]
@@ -122,17 +143,17 @@ function renderPerf() {
   const dur = p => { const m = ((p.exitT || Date.now()) - p.openT) / 60000; return m < 60 ? fmt(m, 0) + " dk" : m < 1440 ? fmt(m / 60, 1) + " sa" : fmt(m / 1440, 1) + " g"; };
   const tag = p => p.state === "closed" ? `<span class="tag c">Kapalı · ${p.exitWhy}</span>` : p.state === "t1" ? `<span class="tag h">Açık · H1 alındı</span>` : `<span class="tag o">Açık</span>`;
   const ver = p => p.state !== "closed" ? `<span class="mut">—</span>` : p.resR > 0.01 ? `<span class="vok">✓ Doğru</span>` : p.resR < -0.01 ? `<span class="vno">✕ Yanlış</span>` : `<span class="vnt">= Başa baş</span>`;
-  $("t").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Yön</th><th>Kurulum</th><th>Skor</th><th>Giriş</th><th>Stop</th><th>H1</th><th>H2</th><th>Son / çıkış</th><th>Durum</th><th>Sonuç</th><th>K/Z</th><th>Değerlendirme</th><th>Süre</th></tr></thead><tbody>` +
+  $("t").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Yön</th><th>Kurulum</th><th>Varyant</th><th>Skor</th><th>Giriş</th><th>Stop</th><th>H1</th><th>H2</th><th>Son / çıkış</th><th>Durum</th><th>Sonuç</th><th>K/Z</th><th>Değerlendirme</th><th>Süre</th></tr></thead><tbody>` +
     (list.length ? list.map(p => `<tr><td>${dtf(p.openT)}</td><td><b>${p.sym}</b></td><td class="${p.dir === "long" ? "L" : "S"}">${p.dir === "long" ? "▲ LONG" : "▼ SHORT"}</td><td>${p.setup}<br><span class="mut">${p.regime}</span></td>
-      <td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td><td>${fmt(p.t1)}</td><td>${fmt(p.t2)}</td>
+      <td>${(VARS.find(x => x.id === (p.variant || "temel")) || { name: p.variant }).name}</td><td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td><td>${fmt(p.t1)}</td><td>${fmt(p.t2)}</td>
       <td>${fmt(p.state === "closed" ? p.exitPx : p.last)}</td><td>${tag(p)}</td><td class="${p.resR > 0.01 ? "up" : p.resR < -0.01 ? "dn" : ""}">${r(p.resR)}</td>
       <td class="${p.pnl > 0 ? "up" : p.pnl < 0 ? "dn" : ""}">${pct(p.pnl, 2)}</td><td>${ver(p)}</td><td>${dur(p)}</td></tr>`).join("")
-      : `<tr><td colspan="15" class="mut" style="text-align:center;padding:22px">Kayıt yok. Bir kurulum eşiği geçtiğinde sanal işlem burada görünür.</td></tr>`) + "</tbody>";
+      : `<tr><td colspan="16" class="mut" style="text-align:center;padding:22px">Kayıt yok. Bir kurulum eşiği geçtiğinde sanal işlem burada görünür.</td></tr>`) + "</tbody>";
 }
-["fC", "fD", "fS", "fR", "fK"].forEach(id => $(id).onchange = renderPerf);
+["fV", "fC", "fD", "fS", "fR", "fK"].forEach(id => $(id).onchange = renderPerf);
 $("csv").onclick = () => {
-  const head = ["acilis", "coin", "yon", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
-  const rows = filtered().map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2, p.state === "closed" ? p.exitPx : p.last,
+  const head = ["acilis", "coin", "yon", "varyant", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
+  const rows = filtered().map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.variant || "temel", p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2, p.state === "closed" ? p.exitPx : p.last,
     p.state, p.exitWhy || "", (+p.resR).toFixed(3), (+p.pnl).toFixed(3)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(";"));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + head.join(";") + "\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "sanal-islemler.csv"; document.body.appendChild(a); a.click(); a.remove(); };

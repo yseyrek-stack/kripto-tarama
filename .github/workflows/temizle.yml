@@ -1,0 +1,47 @@
+name: Actions temizle
+
+# Tamamlanmış workflow çalıştırmalarını temizler: en yeni KEEP tanesi hariç hepsini siler.
+# - Elle: Actions → "Actions temizle" → Run workflow (istersen kaç kayıt kalacağını gir).
+# - Otomatik: her Pazar 03:00 UTC.
+# Not: Bu sadece Actions listesini/logları siler; botun attığı commit'lere (git geçmişi) DOKUNMAZ.
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: "Kaç tamamlanmış çalıştırma kalsın"
+        default: "20"
+  schedule:
+    - cron: "0 3 * * 0"   # her Pazar 03:00 UTC
+
+permissions:
+  actions: write
+
+concurrency:
+  group: temizle
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Eski çalıştırmaları sil (en yeni KEEP hariç)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          KEEP: ${{ github.event.inputs.keep || '20' }}
+        run: |
+          set -e
+          echo "En yeni $KEEP tamamlanmış çalıştırma korunacak; kalanı silinecek."
+          ids=$(gh api "repos/$REPO/actions/runs?per_page=100" --paginate \
+                 -q '.workflow_runs[] | select(.status=="completed") | .id' \
+                 | tail -n +$(( KEEP + 1 )))
+          n=0
+          for id in $ids; do
+            if gh api -X DELETE "repos/$REPO/actions/runs/$id"; then
+              n=$((n + 1))
+            else
+              echo "atlandı: $id"
+            fi
+          done
+          echo "Toplam $n çalıştırma silindi."

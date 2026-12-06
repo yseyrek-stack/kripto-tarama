@@ -52,22 +52,24 @@ function paperStepTrail(p, R, price, now, events = []) {
   const lastAtr = R.length ? R[R.length - 1].atr : p.atr0;
   const bars = R.filter(r => r.t - M.CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t, atr: r.atr }))
     .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t, atr: lastAtr }))).sort((a, b) => a.t - b.t);
-  let state = "open", stop = p.stop0, exit = null, ext = p.entry;
+  let state = "open", stop = p.stop0, exit = null, ext = p.entry, be = false;
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h, atr = b.atr || p.atr0;
+    if (sg * (fav - ext) > 0) ext = fav;                           // açılıştan beri en uç lehte fiyat
+    // ilk hedefe YAKLAŞINCA (varsayılan %70) stopu başa başa çek
+    if (!be && sg * (ext - p.entry) >= M.BE_AT * sg * (p.t1 - p.entry)) { stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; }
     if (state === "open") {
-      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: "Stop", t: b.t }; break; }
-      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = p.entry; p.t1T = p.t1T || b.t; ext = fav; }
+      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: be ? "Başa baş" : "Stop", t: b.t }; break; }
+      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; p.t1T = p.t1T || b.t; }
     }
     if (state === "t1") {
       if (b.t !== p.t1T && sg * (adv - stop) <= 0) { exit = { px: stop, why: stop === p.entry ? "Başa baş" : "İz süren stop", t: b.t }; break; }
-      if (sg * (fav - ext) > 0) ext = fav;
       const trail = ext - sg * TRAIL_ATR * atr;
       if (sg * (trail - stop) > 0) stop = trail;
     }
   }
   if (!exit && now - p.openT > M.PAPER_MAX_MS) exit = { px: price, why: "Süre doldu (7g)", t: now };
-  p.stop = stop;
+  p.stop = stop; p.be = be;
   const leg = px => sg * (px - p.entry) / p.R, legPct = px => sg * (px / p.entry - 1) * 100;
   const half = state === "t1", px = exit ? exit.px : price;
   p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(px) : leg(px);

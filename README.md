@@ -6,6 +6,18 @@ sonuçları **GitHub Pages** üzerindeki panelde gösterir. Bilgisayarının aç
 
 Herkese açık (public) repoda GitHub Actions ve GitHub Pages ücretsizdir.
 
+## Analiz yöntemleri (Analiz 1 / Analiz 2)
+Bot artık her coini **iki ayrı analiz yöntemiyle** değerlendirir ve ikisinin sanal işlemlerini ayrı tutar; panelin üstündeki **Yöntem** seçicisinden geçiş yapılır:
+
+| Yöntem | Mantık |
+|---|---|
+| **Analiz 1 · Rejim** | Mevcut sistem: piyasa rejimine göre RSI / MACD / Bollinger kurulumları (dönüş + geri çekilme avı) |
+| **Analiz 2 · Supertrend** | Supertrend(10, 3) yönü ana sinyal; 50 EMA trend filtresi + MACD/RSI teyidi. Trend takibi; bandı stop alır, kârı ATR takibiyle koşturur (daytrading) |
+
+Her iki yöntemin sinyalleri de aşağıdaki beş varyantın her biriyle ayrı ayrı sanal olarak kaydedilir (panelde yöntem × varyant olarak karşılaştırılır).
+
+**Ters sinyalde otomatik reverse:** bir coin+yöntem+varyantta açık sanal işlem varken ters yön nitelik kazanırsa, açık işlem "Ters sinyal" ile kapatılıp ters yön açılır. **Yaklaşınca başa baş:** fiyat ilk hedefin %70'ine ulaşınca stop girişe çekilir (tüm varyantlarda).
+
 ## Strateji varyantları
 Aynı sinyal beş farklı kurala göre **ayrı ayrı** sanal olarak kaydedilir; paneldeki "Varyant karşılaştırması" tablosu hangisinin daha iyi sonuç verdiğini gösterir.
 
@@ -17,7 +29,7 @@ Aynı sinyal beş farklı kurala göre **ayrı ayrı** sanal olarak kaydedilir; 
 | İz süren stop | Hedef 1'den sonra sabit Hedef 2 yerine, görülen en uç fiyattan 2,5 ATR geride takip eden stop |
 | Hepsi birden | Günlük + BTC filtresi + iz süren stop |
 
-Bir coinde (aynı varyantta) açık sanal işlem varken, sinyal düşüp yeniden oluşsa da, yön fark etmeksizin o coinde yeni işlem açılmaz.
+Bir coin + yöntem + varyantta açık sanal işlem varken **aynı yön** yeniden oluşsa da yeni işlem açılmaz; **ters yön** nitelik kazanırsa açık işlem kapatılıp ters pozisyon açılır (otomatik reverse).
 
 Kurallar `variants.js` dosyasında. Günlük veri 6 saatte bir yenilenir; tüm kullanım ayda ~7.700 CoinGecko isteği (Demo sınırı 10.000).
 
@@ -71,12 +83,12 @@ Bir-iki dakika sonra panelde veri görünür. Sonrasında her 15 dakikada kendil
 
 ## Dosyalar
 ```
-engine.js                      analiz motoru (kripto-analiz.html ile AYNI kod)
-variants.js                    strateji varyantları (filtreler, iz süren stop)
+engine.js                      analiz motoru — Analiz 1 (rejim) + Analiz 2 (supertrend); kripto-analiz.html ile AYNI kod
+variants.js                    strateji varyantları (filtreler, iz süren stop, yaklaşınca başa baş)
 run.js                         tarama + sanal işlem + Telegram
 .github/workflows/tarama.yml   15 dakikalık zamanlama
 docs/index.html                panel (GitHub Pages)
-docs/canli.html                canlı analiz sayfası (tarayıcıda çalışır, sesli uyarılar)
+docs/canli.html                canlı analiz sayfası (tarayıcıda; Yöntem A1/A2 + Çıkış hedefli/takipli seçicileri, sesli uyarılar)
 docs/data/                     latest.json, paper.json, ohlc-cache.json, daily-cache.json (bot yazar)
 ```
 

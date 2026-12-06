@@ -48,6 +48,17 @@ async function telegram(text) {
 const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: S.label, ratio: S.ratio, metCount: S.metCount,
   entry: S.entry, stop: S.stop, t1: S.t1, t2: S.t2, rr1: S.rr1, rr2: S.rr2, why: S.why, entryNote: S.entryNote, invalid: S.invalid,
   need: S.need.map(n => ({ txt: n.txt, met: n.met, note: n.note })), avoid: S.avoid.filter(a => a.hit).map(a => a.txt) });
+const METHOD_INFO = [{ id: "m1", name: "Analiz 1 · Rejim/RSI-MACD" }, { id: "m2", name: "Analiz 2 · Supertrend" }];
+// anlık fiyattan kapat (ters sinyalde otomatik reverse için); engine.paperStep ile aynı K/Z mantığı
+function closePaperAt(p, px, now, why, closedMap) {
+  const sg = p.dir === "long" ? 1 : -1, half = (p.exitMode !== "trail" && p.state === "t1");
+  const leg = q => sg * (q - p.entry) / p.R, legPct = q => sg * (q / p.entry - 1) * 100;
+  p.state = "closed"; p.exitPx = px; p.exitWhy = why; p.exitT = now;
+  p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(px) : leg(px);
+  p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(px) : legPct(px);
+  if (p.prevState !== "closed") (closedMap[p.sym + "|" + p.dir] = closedMap[p.sym + "|" + p.dir] || []).push(p);
+  p.prevState = "closed";
+}
 
 (async () => {
   fs.mkdirSync(DATA, { recursive: true });
@@ -60,7 +71,12 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
   const MIN_GAP = parseFloat(process.env.MIN_INTERVAL_MIN || "8") * 60000;
   if (!MOCK && prev.updated && NOW - prev.updated < MIN_GAP && process.env.FORCE !== "1") {
     console.log(`Son tarama ${Math.round((NOW - prev.updated) / 60000)} dk önce yapılmış; bu tetikleme atlandı.`); return; }
-  const prevStatus = Object.fromEntries(prev.coins.flatMap(c => c.long ? [[c.sym + "|long", c.long.status], [c.sym + "|short", c.short.status]] : []));
+  const prevStatus = Object.fromEntries(prev.coins.flatMap(c => {
+    const o = [];
+    if (c.long) o.push([c.sym + "|m1|long", c.long.status], [c.sym + "|m1|short", c.short.status]);
+    if (c.long2) o.push([c.sym + "|m2|long", c.long2.status], [c.sym + "|m2|short", c.short2.status]);
+    return o;
+  }));
   const msgs = [], opened = {}, closed = {};
   const vname = id => (V.VARIANTS.find(v => v.id === id) || { name: id }).name;
 
@@ -85,7 +101,8 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
       else { last[2] = Math.max(last[2], price); last[3] = Math.min(last[3], price); last[4] = price; }
       if (raw.length < M.WARMUP + 20) throw new Error("az veri");
       const R = M.compute(raw.map(([t, o, h, l, cl]) => ({ t, o, h, l, c: cl })));
-      const E = M.engine(R);
+      const E = M.engine(R, "m1"), E2 = M.engine(M.compute(raw.map(([t, o, h, l, cl]) => ({ t, o, h, l, c: cl }))), "m2");
+      const METHODS = [{ m: "m1", E }, { m: "m2", E: E2 }];
 
       // günlük trend (hata olursa "bilinmiyor" — filtre engellemez)
       let daily = { key: "unknown", label: "bilinmiyor" };
@@ -98,16 +115,17 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
       const ctx = { daily: daily.key, btc: btcRegime, isBTC: c.id === "bitcoin" };
 
       const filt = d => Object.fromEntries(V.VARIANTS.map(v => [v.id, V.allowed(v, d, ctx).ok]));
-      Object.assign(out, { regime: E.regime.label, regimeKey: E.regime.key, regimeTxt: E.regime.txt, long: slim(E.long), short: slim(E.short), ohlcAge: Math.round((NOW - ent.t) / 60000),
+      Object.assign(out, { regime: E.regime.label, regimeKey: E.regime.key, regimeTxt: E.regime.txt, long: slim(E.long), short: slim(E.short),
+        regime2: E2.regime.label, regime2Key: E2.regime.key, long2: slim(E2.long), short2: slim(E2.short), ohlcAge: Math.round((NOW - ent.t) / 60000),
         rsi: R[R.length - 1].rsi, bw: R[R.length - 1].bw, atrPct: R[R.length - 1].atr / price * 100, daily: daily.key, dailyLabel: daily.label,
         allow: { long: filt("long"), short: filt("short") } });
 
-      // sinyal geçişleri
-      for (const d of ["long", "short"]) {
-        const S = E[d], D = d === "long" ? "LONG" : "SHORT";
-        if (S.status === "ready" && prevStatus[sym + "|" + d] !== "ready") {
+      // sinyal geçişleri (her iki yöntem için)
+      for (const { m, E: EM } of METHODS) for (const d of ["long", "short"]) {
+        const S = EM[d], D = d === "long" ? "LONG" : "SHORT", ML = m === "m2" ? "A2·Supertrend" : "A1·Rejim";
+        if (S.status === "ready" && prevStatus[sym + "|" + m + "|" + d] !== "ready") {
           const blocked = V.VARIANTS.filter(v => !V.allowed(v, d, ctx).ok).map(v => v.name);
-          msgs.push(`${d === "long" ? "🟢" : "🔴"} <b>${sym} ${D} HAZIR</b> — ${S.name}\nGiriş ≈ ${M.usd(S.entry)} · Stop ${M.usd(S.stop)} · H1 ${M.usd(S.t1)} (R:R ${M.fmt(S.rr1, 2)})` +
+          msgs.push(`${d === "long" ? "🟢" : "🔴"} <b>${sym} ${D} HAZIR</b> · ${ML} — ${S.name}\nGiriş ≈ ${M.usd(S.entry)} · Stop ${M.usd(S.stop)} · H1 ${M.usd(S.t1)} (R:R ${M.fmt(S.rr1, 2)})` +
             (blocked.length ? `\nFiltre engeli: ${blocked.join(", ")}` : ""));
         }
       }
@@ -122,21 +140,25 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
       const ev = [];
       paper.filter(p => p.sym === sym && p.state !== "closed").forEach(p => { p.atr0 = p.atr0 || R[R.length - 1].atr; V.step(p, R, price, NOW, ev); });
       ev.forEach(({ p }) => (closed[p.sym + "|" + p.dir] = closed[p.sym + "|" + p.dir] || []).push(p));
-      // sanal işlemler: aç (her varyant ayrı kayıt)
-      if (THR > 0) for (const d of ["long", "short"]) {
-        const S = E[d], sg = d === "long" ? 1 : -1;
+      // sanal işlemler: aç (her yöntem × her varyant ayrı kayıt; ters sinyalde otomatik reverse)
+      if (THR > 0) for (const { m, E: EM } of METHODS) for (const d of ["long", "short"]) {
+        const S = EM[d], sg = d === "long" ? 1 : -1;
         if (S.status === "avoid" || S.ratio < THR - 1e-9) continue;
         if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) continue;
         const Rk = sg * (price - S.stop);
         if (Rk < 0.5 * S.R) continue;                                // fiyat stopa çok yakın: risk/getiri bozulur
         for (const v of V.VARIANTS) {
           if (!V.allowed(v, d, ctx).ok) continue;
-          if (paper.some(p => p.sym === sym && p.variant === v.id && p.state !== "closed")) continue;   // o coinde (hangi yönde olursa) açık işlem varken yenisi açılmaz
-          paper.push({ id: NOW + "-" + sym + "-" + d + "-" + v.id, variant: v.id, exitMode: v.exit, sym, name: c.name, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
-            regime: E.regime.label, daily: daily.key, btc: btcRegime, atr0: R[R.length - 1].atr,
+          const openv = paper.find(p => p.sym === sym && p.variant === v.id && (p.method || "m1") === m && p.state !== "closed");
+          if (openv) {
+            if (openv.dir === d) continue;                           // aynı yön zaten açık
+            closePaperAt(openv, price, NOW, "Ters sinyal", closed);  // karşı yön → mevcut pozu kapat, ters aç
+          }
+          paper.push({ id: NOW + "-" + sym + "-" + d + "-" + v.id + "-" + m, variant: v.id, method: m, exitMode: v.exit, sym, name: c.name, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
+            regime: EM.regime.label, daily: daily.key, btc: btcRegime, atr0: R[R.length - 1].atr,
             openT: NOW, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk, rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk,
             state: "open", hi: price, lo: price, last: price, lastT: NOW, obs: [[NOW, price]], resR: 0, pnl: 0 });
-          (opened[sym + "|" + d] = opened[sym + "|" + d] || { S, price, vs: [] }).vs.push(v.name);
+          (opened[sym + "|" + d] = opened[sym + "|" + d] || { S, price, vs: [] }).vs.push(v.name + "·" + (m === "m2" ? "A2" : "A1"));
         }
       }
     } catch (e) { out.err = String(e.message || e); console.log(sym, "hata:", out.err); }
@@ -160,7 +182,7 @@ const slim = S => ({ R: S.R, key: S.key, name: S.name, status: S.status, label: 
   writeJSON(path.join(DATA, "ohlc-cache.json"), cache);
   writeJSON(path.join(DATA, "daily-cache.json"), dcache);
   writeJSON(path.join(DATA, "paper.json"), paper);
-  writeJSON(path.join(DATA, "latest.json"), { updated: NOW, thr: THR, calls, btcRegime, variants: V.VARIANTS.map(v => ({ id: v.id, name: v.name, exit: v.exit })), trailAtr: V.TRAIL_ATR, coins });
+  writeJSON(path.join(DATA, "latest.json"), { updated: NOW, thr: THR, calls, btcRegime, methods: METHOD_INFO, variants: V.VARIANTS.map(v => ({ id: v.id, name: v.name, exit: v.exit })), trailAtr: V.TRAIL_ATR, beAt: M.BE_AT, coins });
   const s = M.perfStats(paper);
   console.log(`Tamam: ${coins.filter(c => !c.err).length}/${coins.length} coin, ${calls} API isteği, BTC rejimi ${btcRegime}, ${s.n} sanal işlem (${s.open} açık), toplam ${M.fmt(s.totR || 0, 2)}R`);
   msgs.forEach(m => console.log("  » " + m.replace(/<[^>]+>/g, "").replace(/\n/g, " / ")));

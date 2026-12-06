@@ -48,6 +48,7 @@ th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th
   <div class="card">
     <h2>Top 10 — long / short kurulumları</h2>
     <p class="hint">Bulutta her ~15 dakikada bir güncellenir. Yüzde = kurulumun giriş koşullarından kaçının sağlandığı (olasılık değildir). Bir kutuya dokun → plan detayı.</p>
+    <div class="f"><label>Analiz yöntemi <select id="fM"></select></label><span class="mut" id="mInfo"></span></div>
     <div class="coins" id="coins"></div>
   </div>
 
@@ -79,7 +80,8 @@ const fmt = (x, d) => { if (x == null || !isFinite(x)) return "–"; if (d == nu
   return x.toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const usd = x => "$" + fmt(x), pct = (x, d = 1) => (x > 0 ? "+" : "") + fmt(x, d) + "%";
 const r = x => x == null || !isFinite(x) ? "–" : (x >= 0 ? "+" : "") + fmt(x, 2) + "R";
-let LATEST = null, PAPER = [];
+let LATEST = null, PAPER = [], METHOD = "m1";
+const methodName = m => (((LATEST && LATEST.methods) || []).find(x => x.id === m) || {}).name || (m === "m2" ? "Analiz 2 · Supertrend" : "Analiz 1 · Rejim");
 
 async function load() {
   try {
@@ -94,16 +96,21 @@ function render() {
   if (LATEST.trailAtr) $("trailK").textContent = fmt(LATEST.trailAtr, 1);
   $("upd").classList.toggle("old", age > 60);
   $("thrInfo").textContent = `Kayıt eşiği: ${LATEST.thr >= 1 ? "4/4 (HAZIR)" : LATEST.thr <= 0 ? "kapalı" : "≥ %" + fmt(LATEST.thr * 100, 0)} · ENGEL olanlar kaydedilmez`;
-  $("coins").innerHTML = LATEST.coins.map(c => `<div class="coin">
-    <div class="top"><div><b>${c.sym}</b><small>#${c.rank} · ${c.err ? "veri alınamadı" : c.regime}${c.dailyLabel ? `<span style="display:block;margin-left:0">günlük: ${c.dailyLabel}</span>` : ""}</small></div><div class="px">${usd(c.price)}<small class="${(c.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(c.ch24 || 0)}</small></div></div>
-    ${c.long ? `<div class="sigs">${sig(c, "long")}${sig(c, "short")}</div><div class="det" id="det-${c.sym}"></div>` : ""}</div>`).join("");
+  const MS = (LATEST.methods && LATEST.methods.length) ? LATEST.methods : [{ id: "m1", name: methodName("m1") }];
+  if (!MS.some(m => m.id === METHOD)) METHOD = MS[0].id;
+  { const el = $("fM"); el.innerHTML = MS.map(m => `<option value="${m.id}" ${m.id === METHOD ? "selected" : ""}>${m.name || m.id}</option>`).join(""); el.onchange = () => { METHOD = el.value; render(); }; }
+  $("mInfo").textContent = METHOD === "m2" ? "Supertrend(10,3) + 50 EMA + MACD/RSI · trend takibi" : "Rejim + RSI/MACD/Bollinger kurulumları";
+  $("coins").innerHTML = LATEST.coins.map(c => { const reg = METHOD === "m2" ? (c.regime2 || c.regime) : c.regime, hasSig = METHOD === "m2" ? c.long2 : c.long;
+    return `<div class="coin">
+    <div class="top"><div><b>${c.sym}</b><small>#${c.rank} · ${c.err ? "veri alınamadı" : reg}${c.dailyLabel ? `<span style="display:block;margin-left:0">günlük: ${c.dailyLabel}</span>` : ""}</small></div><div class="px">${usd(c.price)}<small class="${(c.ch24 || 0) >= 0 ? "up" : "dn"}">${pct(c.ch24 || 0)}</small></div></div>
+    ${hasSig ? `<div class="sigs">${sig(c, "long")}${sig(c, "short")}</div><div class="det" id="det-${c.sym}"></div>` : ""}</div>`; }).join("");
   document.querySelectorAll(".sig").forEach(el => el.onclick = () => showDet(el.dataset.sym, el.dataset.d));
   renderPerf();
 }
-function sig(c, d) { const S = c[d];
+function sig(c, d) { const S = METHOD === "m2" ? c[d + "2"] : c[d];
   return `<div class="sig ${d} ${S.status}" data-sym="${c.sym}" data-d="${d}"><div class="h"><span class="d">${d === "long" ? "▲ LONG" : "▼ SHORT"}</span><span class="s">${S.label} ${fmt(S.ratio * 100, 0)}%</span></div><div class="m"><i style="width:${S.ratio * 100}%"></i></div></div>`; }
 function showDet(sym, d) {
-  const c = LATEST.coins.find(x => x.sym === sym), S = c[d], el = $("det-" + sym);
+  const c = LATEST.coins.find(x => x.sym === sym), S = METHOD === "m2" ? c[d + "2"] : c[d], el = $("det-" + sym);
   if (el.classList.contains("on") && el.dataset.d === d) { el.classList.remove("on"); return; }
   el.dataset.d = d; el.classList.add("on");
   el.innerHTML = `<b class="${d === "long" ? "L" : "S"}">${d === "long" ? "LONG" : "SHORT"}</b> · ${S.name}<div class="mut">${S.why}</div>
@@ -119,7 +126,7 @@ function stats(list) {
 }
 function filtered(skipVariant) {
   const v = id => $(id).value, c = v("fC"), dir = v("fD"), st = v("fS"), rs = v("fR"), k = v("fK"), vr = skipVariant ? "" : v("fV");
-  return PAPER.filter(p => (!vr || (p.variant || "temel") === vr) && (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) && (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
+  return PAPER.filter(p => (p.method || "m1") === METHOD && (!vr || (p.variant || "temel") === vr) && (!c || p.sym === c) && (!dir || p.dir === dir) && (!k || p.setup === k) && (!st || (st === "open" ? p.state !== "closed" : p.state === "closed")) &&
     (!rs || (p.state === "closed" && (rs === "win" ? p.resR > 0.01 : rs === "loss" ? p.resR < -0.01 : Math.abs(p.resR) <= 0.01)))).sort((a, b) => b.openT - a.openT);
 }
 function renderPerf() {
@@ -152,8 +159,8 @@ function renderPerf() {
 }
 ["fV", "fC", "fD", "fS", "fR", "fK"].forEach(id => $(id).onchange = renderPerf);
 $("csv").onclick = () => {
-  const head = ["acilis", "coin", "yon", "varyant", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
-  const rows = filtered().map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.variant || "temel", p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2, p.state === "closed" ? p.exitPx : p.last,
+  const head = ["acilis", "coin", "yon", "yontem", "varyant", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
+  const rows = filtered().map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.method || "m1", p.variant || "temel", p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2, p.state === "closed" ? p.exitPx : p.last,
     p.state, p.exitWhy || "", (+p.resR).toFixed(3), (+p.pnl).toFixed(3)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(";"));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + head.join(";") + "\n" + rows.join("\n")], { type: "text/csv;charset=utf-8" }));
   a.download = "sanal-islemler.csv"; document.body.appendChild(a); a.click(); a.remove(); };

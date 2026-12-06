@@ -3,6 +3,7 @@
 "use strict";
 const CANDLE_MS = 4 * 3600e3, PAPER_MAX_MS = 7 * 24 * 3600e3;
 const WARMUP = 33;           // MACD sinyalinin oturması için atlanan ilk mumlar
+const BE_AT = 0.7;           // fiyat ilk hedefin %70'ine gelince stop başa başa çekilir
 const fmt = (x, d) => {
   if (x == null || !isFinite(x)) return "–";
   if (x === 0 && d == null) d = 2;
@@ -151,7 +152,7 @@ function finalize(C, S, dir) {
   if (!(sg * (S.t2 - S.t1) >= 0.5 * R)) S.t2 = S.t1 + sg * 1.5 * R;
   Object.assign(S, { dir, R, rr1: sg * (S.t1 - S.entry) / R, rr2: sg * (S.t2 - S.entry) / R, stopPct: R / S.entry * 100 });
   const L_ = dir === "long";
-  const trig = L_ ? ["squeezeUp", "reclaimUp", "oversold"] : ["squeezeDn", "topDn", "overbought"];
+  const trig = L_ ? ["squeezeUp", "reclaimUp", "oversold", "trendUp"] : ["squeezeDn", "topDn", "overbought", "trendDn"];
   const ran = sg * (L.c - S.entry);
   S.avoid = [
     { txt: "Risk / getiri 1,5'in altında", hit: S.rr1 < 1.45, note: `ilk hedefe R:R ${fmt(S.rr1, 2)}` },
@@ -182,9 +183,65 @@ function finalize(C, S, dir) {
   return S;
 }
 
-function engine(rows) {
+function engine(rows, method) { return (method === "m2" ? engineTrend : engineRegime)(rows); }
+function engineRegime(rows) {
   const C = ctxOf(rows);
   const long = finalize(C, longSetup(C), "long"), short = finalize(C, shortSetup(C), "short");
+  return { C, regime: C.regime, long, short, primary: long.rank >= short.rank ? "long" : "short" };
+}
+
+/* ===== ANALİZ 2 — SUPERTREND + EMA TREND TAKİBİ (kripto-analiz.html ile AYNI) ===== */
+function supertrend(R, period, mult) {
+  const n = R.length, tr = new Array(n), atr = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) tr[i] = i ? Math.max(R[i].h - R[i].l, Math.abs(R[i].h - R[i-1].c), Math.abs(R[i].l - R[i-1].c)) : R[i].h - R[i].l;
+  let prev = null; const k = 1 / period;
+  for (let i = 0; i < n; i++) { prev = prev == null ? tr[i] : prev + k * (tr[i] - prev); if (i >= period - 1) atr[i] = prev; }
+  const st = new Array(n).fill(null), dir = new Array(n).fill(1);
+  let fu = 0, fl = 0, prevSt = 0, started = false;
+  for (let i = 0; i < n; i++) {
+    const a = atr[i]; if (a == null) continue;
+    const hl2 = (R[i].h + R[i].l) / 2, bu = hl2 + mult * a, bl = hl2 - mult * a;
+    if (!started) { fu = bu; fl = bl; prevSt = fu; st[i] = fu; dir[i] = -1; started = true; continue; }
+    const cPrev = R[i-1].c, onUpper = prevSt === fu;
+    const nfu = (bu < fu || cPrev > fu) ? bu : fu, nfl = (bl > fl || cPrev < fl) ? bl : fl;
+    let curSt, d;
+    if (onUpper) { if (R[i].c <= nfu) { curSt = nfu; d = -1; } else { curSt = nfl; d = 1; } }
+    else { if (R[i].c >= nfl) { curSt = nfl; d = 1; } else { curSt = nfu; d = -1; } }
+    fu = nfu; fl = nfl; prevSt = curSt; st[i] = curSt; dir[i] = d;
+  }
+  return { st, dir };
+}
+const ST_PERIOD = 10, ST_MULT = 3;
+function trendSetup(C, dir) {
+  const { L, atr } = C, sg = dir === "long" ? 1 : -1, L_ = dir === "long", sd = C.stDir, sl = C.stLine, n = C.n;
+  const aligned = sd[n-1] === sg, flipped = aligned && sd[n-2] !== sg;
+  const line = sl[n-1] != null ? sl[n-1] : (L_ ? L.c - 2 * atr : L.c + 2 * atr);
+  const emaOk = L.e50 == null ? true : (L_ ? L.c > L.e50 : L.c < L.e50);
+  const rsiOk = L_ ? L.rsi > 45 : L.rsi < 55;
+  const entry = L.c;
+  let stop = line;
+  const cap = entry - sg * 2.5 * atr;                 // stopu 2.5 ATR'den uzağa koyma (3 ATR "engel" kuralını tetiklemesin)
+  stop = sg > 0 ? Math.max(stop, cap) : Math.min(stop, cap);
+  if (!(sg * (entry - stop) > 0)) stop = entry - sg * 1.5 * atr;
+  const R0 = sg * (entry - stop), t1 = entry + sg * 1.5 * R0, t2 = L_ ? Math.max(entry + 3 * R0, C.hi30) : Math.min(entry - 3 * R0, C.lo30);
+  return { key: L_ ? "trendUp" : "trendDn", name: "Supertrend trend takibi", entry, stop, t1, t2,
+    why: `Supertrend (${ST_PERIOD}, ${ST_MULT}) yönü ${aligned ? (L_ ? "YUKARI" : "AŞAĞI") : (L_ ? "henüz AŞAĞI" : "henüz YUKARI")}${flipped ? " — bu 4s mumda döndü (taze sinyal)." : "."} ${L_ ? "Yükseliş" : "Düşüş"} trendinde bandı (${usd(line)}) stop alarak işlem; kâr ATR takibiyle koşturulur.`,
+    entryNote: flipped ? "flip mumunun kapanışında / hemen sonrasında" : "trend yönünde devam girişi",
+    need: [ req(`Supertrend yönü ${L_ ? "yukarı" : "aşağı"}`, aligned, aligned ? (flipped ? "bu mumda döndü" : "yön sürüyor") : "henüz dönmedi"),
+            req(`Fiyat 50 EMA'nın ${L_ ? "üstünde" : "altında"}`, emaOk, L.e50 == null ? "50 EMA yok" : `50 EMA ${usd(L.e50)}`),
+            req(`MACD ${L_ ? "sinyalin üstünde" : "sinyalin altında"}`, L_ ? C.macdAbove : !C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+            req(`RSI ${L_ ? "45 üstünde" : "55 altında"}`, rsiOk, `şimdi ${fmt(L.rsi, 1)}`) ] };
+}
+function engineTrend(rows) {
+  const C = ctxOf(rows);
+  const { st, dir } = supertrend(rows, ST_PERIOD, ST_MULT);
+  rows.forEach((r, i) => { r.st = st[i]; r.sd = dir[i]; });
+  C.stLine = st; C.stDir = dir;
+  const d = dir[C.n - 1];
+  C.regime = d === 1 ? { key: "up", label: "Supertrend yukarı", txt: `Supertrend (${ST_PERIOD}, ${ST_MULT}) ${usd(st[C.n-1])} seviyesinde; yön YUKARI.` }
+           : d === -1 ? { key: "down", label: "Supertrend aşağı", txt: `Supertrend (${ST_PERIOD}, ${ST_MULT}) ${usd(st[C.n-1])} seviyesinde; yön AŞAĞI.` }
+           : { key: "range", label: "Supertrend belirsiz", txt: "Supertrend henüz oturmadı." };
+  const long = finalize(C, trendSetup(C, "long"), "long"), short = finalize(C, trendSetup(C, "short"), "short");
   return { C, regime: C.regime, long, short, primary: long.rank >= short.rank ? "long" : "short" };
 }
 
@@ -210,15 +267,18 @@ function paperStep(p, R, price, now, events = []) {
   p.hi = Math.max(p.hi, price); p.lo = Math.min(p.lo, price); p.last = price; p.lastT = now;
   p.obs = (p.obs || []).concat([[now, price]]).slice(-400);       // her kontroldeki anlık fiyat (zaman sıralı)
   // başlangıç durumundan, açılıştan SONRA başlayan mumlar + gözlenen uç fiyatlarla yeniden hesapla
-  let state = "open", stop = p.stop0, exit = null;
+  let state = "open", stop = p.stop0, be = false, favExt = p.entry, exit = null;
   // açılıştan SONRA başlayan 4s mumlar + açılış mumunun içi için 5 dk'lık fiyatlar (obs0) + her kontroldeki anlık fiyat
   const bars = R.filter(r => r.t - CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t }))
     .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h;
+    favExt = sg > 0 ? Math.max(favExt, fav) : Math.min(favExt, fav);
+    // ilk hedefe YAKLAŞINCA (varsayılan %70) stopu başa başa çek
+    if (!be && sg * (favExt - p.entry) >= BE_AT * sg * (p.t1 - p.entry)) { stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; }
     if (state === "open") {
-      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: "Stop", t: b.t }; break; }
-      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = p.entry; p.t1T = p.t1T || b.t; }
+      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: be ? "Başa baş" : "Stop", t: b.t }; break; }
+      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; p.t1T = p.t1T || b.t; }
     }
     if (state === "t1") {
       if (sg * (fav - p.t2) >= 0) { exit = { px: p.t2, why: "Hedef 2", t: b.t }; break; }
@@ -226,7 +286,7 @@ function paperStep(p, R, price, now, events = []) {
     }
   }
   if (!exit && now - p.openT > PAPER_MAX_MS) exit = { px: price, why: "Süre doldu (7g)", t: now };
-  p.stop = stop;
+  p.stop = stop; p.be = be;
   const leg = px => sg * (px - p.entry) / p.R;                 // R cinsinden
   const legPct = px => sg * (px / p.entry - 1) * 100;
   if (exit) {
@@ -246,4 +306,4 @@ function paperStep(p, R, price, now, events = []) {
 }
 
 
-module.exports = { WARMUP, fmt, usd, pct, compute, engine, paperStep, perfStats, EXCLUDE, CANDLE_MS, PAPER_MAX_MS };
+module.exports = { WARMUP, BE_AT, fmt, usd, pct, compute, engine, engineRegime, engineTrend, supertrend, paperStep, perfStats, EXCLUDE, CANDLE_MS, PAPER_MAX_MS };

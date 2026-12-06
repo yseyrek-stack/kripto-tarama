@@ -193,6 +193,16 @@
     <button class="go" id="go" type="submit">Analiz et</button>
   </form>
   <div class="tb-ctl">
+    <label>Yöntem
+      <select id="method" aria-label="Analiz yöntemi">
+        <option value="m1">Analiz 1 · Rejim/RSI-MACD</option>
+        <option value="m2">Analiz 2 · Supertrend</option>
+      </select></label>
+    <label>Çıkış
+      <select id="exitMode" aria-label="Çıkış modu">
+        <option value="target">Hedefli (H1 yarı + H2)</option>
+        <option value="trail">Takipli (trailing)</option>
+      </select></label>
     <label>Grafik güncelleme
       <select id="every" aria-label="Seçili coin güncelleme aralığı">
         <option value="0">Kapalı</option><option value="5">5 dk</option><option value="10">10 dk</option>
@@ -420,7 +430,7 @@ function drawCharts(name) {
   charts = [];
   const shortY = v => v === 0 ? "0" : Math.abs(v) >= 1000 ? fmt(v / 1000, Math.abs(v) >= 10000 ? 0 : 1) + "k" : fmt(v);
   // fiyat
-  { const H = 300, vals = view.flatMap(r => [r.c, r.bl, r.bu]).filter(v => v != null);
+  { const H = 300, vals = view.flatMap(r => [r.c, r.bl, r.bu, r.st]).filter(v => v != null);
     const lvls = PLAN ? (trackLines(CUR_SYM) || PLAN[ACTIVE_DIR].lines) : []; lvls.forEach(l => vals.push(l.v));
     let mn = Math.min(...vals), mx = Math.max(...vals); const pad = (mx - mn) * 0.05; mn -= pad; mx += pad;
     const { sy, g } = frame(H, mn, mx, shortY);
@@ -434,6 +444,16 @@ function drawCharts(name) {
       `<path d="${path(view.map(r => r.bl), sy)}" fill="none" stroke="var(--band-line)" stroke-width="1"/>` +
       `<path d="${path(view.map(r => r.bm), sy)}" fill="none" stroke="var(--band-line)" stroke-width="1" stroke-dasharray="3 3"/>` +
       `<path d="${path(view.map(r => r.c), sy)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round"/>` +
+      (METHOD === "m2" && view.some(r => r.st != null) ? (() => {   // Supertrend çizgisi, yöne göre renkli
+        let segs = "", cur = "", lastDir = null;
+        const flush = () => { if (cur) segs += `<path d="${cur}" fill="none" stroke="${lastDir === 1 ? "var(--long)" : "var(--short)"}" stroke-width="1.5" opacity=".85"/>`; cur = ""; };
+        view.forEach((r, i) => {
+          if (r.st == null) { flush(); lastDir = null; return; }
+          if (r.sd !== lastDir) flush();
+          cur += (cur ? "L" : "M") + scaleX(i).toFixed(1) + "," + sy(r.st).toFixed(1); lastDir = r.sd;
+        });
+        flush(); return segs;
+      })() : "") +
       (() => { const ls = lvls.map(l => ({ ...l, y: sy(l.v), ty: sy(l.v) + 4 })).sort((a, b) => a.y - b.y);
         for (let k = 1; k < ls.length; k++) if (ls[k].ty - ls[k-1].ty < 14) ls[k].ty = ls[k-1].ty + 14;
         return ls.map(l => `<line x1="${PADL}" x2="${W - PADR - 120}" y1="${l.y.toFixed(1)}" y2="${l.y.toFixed(1)}" stroke="${l.color}" stroke-width="1.5" stroke-dasharray="6 4"/>` +
@@ -582,7 +602,7 @@ function finalize(C, S, dir) {
   if (!(sg * (S.t2 - S.t1) >= 0.5 * R)) S.t2 = S.t1 + sg * 1.5 * R;
   Object.assign(S, { dir, R, rr1: sg * (S.t1 - S.entry) / R, rr2: sg * (S.t2 - S.entry) / R, stopPct: R / S.entry * 100 });
   const L_ = dir === "long";
-  const trig = L_ ? ["squeezeUp", "reclaimUp", "oversold"] : ["squeezeDn", "topDn", "overbought"];
+  const trig = L_ ? ["squeezeUp", "reclaimUp", "oversold", "trendUp"] : ["squeezeDn", "topDn", "overbought", "trendDn"];
   const ran = sg * (L.c - S.entry);
   S.avoid = [
     { txt: "Risk / getiri 1,5'in altında", hit: S.rr1 < 1.45, note: `ilk hedefe R:R ${fmt(S.rr1, 2)}` },
@@ -613,9 +633,68 @@ function finalize(C, S, dir) {
   return S;
 }
 
-function engine(rows) {
+function engine(rows) { return (METHOD === "m2" ? engineTrend : engineRegime)(rows); }
+function engineRegime(rows) {
   const C = ctxOf(rows);
   const long = finalize(C, longSetup(C), "long"), short = finalize(C, shortSetup(C), "short");
+  return { C, regime: C.regime, long, short, primary: long.rank >= short.rank ? "long" : "short" };
+}
+
+/* ================= ANALİZ 2 — SUPERTREND + EMA TREND TAKİBİ =================
+   Supertrend(10, 3) yönü ana sinyaldir; 50 EMA trend filtresi ve MACD/RSI teyit eder.
+   Bant (supertrend çizgisi) doğal stop olur; çıkış ATR takibiyle (chandelier) yönetilir.
+   Long ve short birbirinin aynasıdır. Flip (yön dönüşü) taze giriş sinyalidir. */
+function supertrend(R, period, mult) {
+  const n = R.length, tr = new Array(n), atr = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) tr[i] = i ? Math.max(R[i].h - R[i].l, Math.abs(R[i].h - R[i-1].c), Math.abs(R[i].l - R[i-1].c)) : R[i].h - R[i].l;
+  let prev = null; const k = 1 / period;                       // Wilder RMA
+  for (let i = 0; i < n; i++) { prev = prev == null ? tr[i] : prev + k * (tr[i] - prev); if (i >= period - 1) atr[i] = prev; }
+  const st = new Array(n).fill(null), dir = new Array(n).fill(1);
+  let fu = 0, fl = 0, prevSt = 0, started = false;
+  for (let i = 0; i < n; i++) {
+    const a = atr[i]; if (a == null) continue;
+    const hl2 = (R[i].h + R[i].l) / 2, bu = hl2 + mult * a, bl = hl2 - mult * a;
+    if (!started) { fu = bu; fl = bl; prevSt = fu; st[i] = fu; dir[i] = -1; started = true; continue; }
+    const cPrev = R[i-1].c, onUpper = prevSt === fu;
+    const nfu = (bu < fu || cPrev > fu) ? bu : fu, nfl = (bl > fl || cPrev < fl) ? bl : fl;
+    let curSt, d;
+    if (onUpper) { if (R[i].c <= nfu) { curSt = nfu; d = -1; } else { curSt = nfl; d = 1; } }
+    else { if (R[i].c >= nfl) { curSt = nfl; d = 1; } else { curSt = nfu; d = -1; } }
+    fu = nfu; fl = nfl; prevSt = curSt; st[i] = curSt; dir[i] = d;
+  }
+  return { st, dir };
+}
+const ST_PERIOD = 10, ST_MULT = 3;
+function trendSetup(C, dir) {
+  const { L, atr } = C, sg = dir === "long" ? 1 : -1, L_ = dir === "long", sd = C.stDir, sl = C.stLine, n = C.n;
+  const aligned = sd[n-1] === sg, flipped = aligned && sd[n-2] !== sg;
+  const line = sl[n-1] != null ? sl[n-1] : (L_ ? L.c - 2 * atr : L.c + 2 * atr);
+  const emaOk = L.e50 == null ? true : (L_ ? L.c > L.e50 : L.c < L.e50);
+  const rsiOk = L_ ? L.rsi > 45 : L.rsi < 55;
+  const entry = L.c;
+  let stop = line;
+  const cap = entry - sg * 2.5 * atr;                 // stopu 2.5 ATR'den uzağa koyma (3 ATR "engel" kuralını tetiklemesin)
+  stop = sg > 0 ? Math.max(stop, cap) : Math.min(stop, cap);
+  if (!(sg * (entry - stop) > 0)) stop = entry - sg * 1.5 * atr;
+  const R0 = sg * (entry - stop), t1 = entry + sg * 1.5 * R0, t2 = L_ ? Math.max(entry + 3 * R0, C.hi30) : Math.min(entry - 3 * R0, C.lo30);
+  return { key: L_ ? "trendUp" : "trendDn", name: "Supertrend trend takibi", entry, stop, t1, t2,
+    why: `Supertrend (${ST_PERIOD}, ${ST_MULT}) yönü ${aligned ? (L_ ? "YUKARI" : "AŞAĞI") : (L_ ? "henüz AŞAĞI" : "henüz YUKARI")}${flipped ? " — bu 4s mumda döndü (taze sinyal)." : "."} ${L_ ? "Yükseliş" : "Düşüş"} trendinde bandı (${usd(line)}) stop alarak işlem; kâr ATR takibiyle koşturulur.`,
+    entryNote: flipped ? "flip mumunun kapanışında / hemen sonrasında" : "trend yönünde devam girişi",
+    need: [ req(`Supertrend yönü ${L_ ? "yukarı" : "aşağı"}`, aligned, aligned ? (flipped ? "bu mumda döndü" : "yön sürüyor") : "henüz dönmedi"),
+            req(`Fiyat 50 EMA'nın ${L_ ? "üstünde" : "altında"}`, emaOk, L.e50 == null ? "50 EMA yok" : `50 EMA ${usd(L.e50)}`),
+            req(`MACD ${L_ ? "sinyalin üstünde" : "sinyalin altında"}`, L_ ? C.macdAbove : !C.macdAbove, C.macdAbove ? "üstünde" : "altında"),
+            req(`RSI ${L_ ? "45 üstünde" : "55 altında"}`, rsiOk, `şimdi ${fmt(L.rsi, 1)}`) ] };
+}
+function engineTrend(rows) {
+  const C = ctxOf(rows);
+  const { st, dir } = supertrend(rows, ST_PERIOD, ST_MULT);
+  rows.forEach((r, i) => { r.st = st[i]; r.sd = dir[i]; });     // grafik çizimi için
+  C.stLine = st; C.stDir = dir;
+  const d = dir[C.n - 1];
+  C.regime = d === 1 ? { key: "up", label: "Supertrend yukarı", txt: `Supertrend (${ST_PERIOD}, ${ST_MULT}) ${usd(st[C.n-1])} seviyesinde; yön YUKARI.` }
+           : d === -1 ? { key: "down", label: "Supertrend aşağı", txt: `Supertrend (${ST_PERIOD}, ${ST_MULT}) ${usd(st[C.n-1])} seviyesinde; yön AŞAĞI.` }
+           : { key: "range", label: "Supertrend belirsiz", txt: "Supertrend henüz oturmadı." };
+  const long = finalize(C, trendSetup(C, "long"), "long"), short = finalize(C, trendSetup(C, "short"), "short");
   return { C, regime: C.regime, long, short, primary: long.rank >= short.rank ? "long" : "short" };
 }
 
@@ -627,15 +706,19 @@ function renderPlan(E, sym) {
   const dist = x => pct((x / S.entry - 1) * 100);
   const tab = d => { const X = E[d]; return `<button type="button" class="tab ${d} ${d === ACTIVE_DIR ? "on" : ""}" data-d="${d}">${d === "long" ? "▲ LONG" : "▼ SHORT"} <span class="st">${X.label} ${fmt(X.ratio * 100, 0)}%</span></button>`; };
   const html = [];
-  html.push(`<div class="plan-top"><div><h2>Giriş / çıkış planı</h2><p class="hint">Rejim: <b>${E.regime.label}</b>. ${E.regime.txt}</p></div></div>`);
+  const methodLabel = METHOD === "m2" ? "Analiz 2 · Supertrend" : "Analiz 1 · Rejim/RSI-MACD";
+  html.push(`<div class="plan-top"><div><h2>Giriş / çıkış planı</h2><p class="hint">Yöntem: <b>${methodLabel}</b> · ${METHOD === "m2" ? "Trend" : "Rejim"}: <b>${E.regime.label}</b>. ${E.regime.txt} · Çıkış: <b>${EXIT_MODE === "trail" ? "takipli (trailing)" : "hedefli"}</b></p></div></div>`);
   html.push(`<div class="tabs" role="tablist">${tab("long")}${tab("short")}</div>`);
   html.push(`<div class="plan-top"><div><span class="dirtag ${ACTIVE_DIR}">${ACTIVE_DIR === "long" ? "LONG" : "SHORT"}</span> · <b>${S.name}</b> · koşullar ${S.metCount}/${S.need.length}</div><span class="pill ${st[0]}">${st[1]}</span></div>`);
+  const openT = TRACK[sym];
+  if (openT && openT.dir !== ACTIVE_DIR && !openT.stopHit && !openT.t2Hit)
+    html.push(`<div class="alt" style="color:var(--bad);border-top:none;margin-top:6px;padding-top:0"><b>🔄 Dikkat — açık pozisyon:</b> Bu coinde takip edilen bir <b>${openT.dir === "long" ? "LONG" : "SHORT"}</b> pozisyonun var. ${ACTIVE_DIR === "long" ? "LONG" : "SHORT"} yönüne geçmeden <b>önce onu kapat</b>; ters pozisyonu üstüne açma. Takip kutusundaki “Pozu çevir” ile tek tıkla çevirebilirsin.</div>`);
   html.push(`<p style="margin:8px 0 0">${S.why}</p>`);
   html.push(`<div class="levels">
     <div class="lv"><div class="k"><i style="color:var(--series-1)"></i>Giriş</div><div class="v">${usd(S.entry)}</div><div class="d">${S.entryNote}</div></div>
     <div class="lv"><div class="k"><i style="color:var(--neg)"></i>Stop</div><div class="v">${usd(S.stop)}</div><div class="d">${dist(S.stop)} · 4s kapanışla</div></div>
-    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 1</div><div class="v">${usd(S.t1)}</div><div class="d">${dist(S.t1)} · R:R ${fmt(S.rr1, 2)} · yarısı</div></div>
-    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 2</div><div class="v">${usd(S.t2)}</div><div class="d">${dist(S.t2)} · R:R ${fmt(S.rr2, 2)} · kalanı</div></div></div>`);
+    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 1</div><div class="v">${usd(S.t1)}</div><div class="d">${dist(S.t1)} · R:R ${fmt(S.rr1, 2)} · ${EXIT_MODE === "trail" ? "stop takibe geçer" : "yarısı + başa baş"}</div></div>
+    <div class="lv"><div class="k"><i style="color:var(--good)"></i>Hedef 2</div><div class="v">${usd(S.t2)}</div><div class="d">${dist(S.t2)} · R:R ${fmt(S.rr2, 2)} · ${EXIT_MODE === "trail" ? "takip hedefi (zorunlu değil)" : "kalanı"}</div></div></div>`);
   html.push(`<div class="cols"><div><h3>Giriş için beklenecekler</h3><ul class="check">` +
     S.need.map(x => `<li class="${x.met ? "ok" : "no"}">${x.txt}<small>${x.met ? "sağlandı" : "bekleniyor"} · ${x.note}</small></li>`).join("") + `</ul></div>` +
     `<div><h3>Girilmemesi gereken durumlar</h3><ul class="check">` +
@@ -749,6 +832,9 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ==
 let CUR_SYM = null, LAST_PRICE = null, TIMER = null, NEXT_AT = 0, BUSY = false, AC = null;
 const PREV = {}, FIRED = new Set(), IDS = {};
 let TRACK = store.get("kta_track", {});
+let METHOD = store.get("kta_method", "m1");          // "m1" = Analiz 1 (rejim) · "m2" = Analiz 2 (supertrend)
+let EXIT_MODE = store.get("kta_exit", "target");     // "target" = hedefli (H1 yarı + H2) · "trail" = takipli
+const TRAIL_ATR = 3, BE_AT = 0.7;                    // chandelier ATR çarpanı · ilk hedefin %70'inde başa baş
 
 function audioOn() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); } catch (e) {} }
 document.addEventListener("click", audioOn, { capture: true });
@@ -790,9 +876,9 @@ function notify(type, title, msg, key) {
 function trackLines(sym) {
   const T = TRACK[sym]; if (!T) return null;
   return [ { v: T.entry, label: (T.dir === "short" ? "Short" : "Long") + " giriş (takip)", color: "var(--series-1)" },
-           { v: T.stop, label: T.be ? "Stop (başa baş)" : "Stop", color: "var(--neg)" },
-           { v: T.t1, label: T.t1Hit ? "Hedef 1 ✓" : "Hedef 1", color: "var(--good)" },
-           { v: T.t2, label: T.t2Hit ? "Hedef 2 ✓" : "Hedef 2", color: "var(--good)" } ];
+           { v: T.stop, label: T.exit === "trail" && T.t1Hit ? "Stop (takip)" : T.be ? "Stop (başa baş)" : "Stop", color: "var(--neg)" },
+           { v: T.t1, label: T.t1Hit ? (T.exit === "trail" ? "Hedef 1 ✓ (takip)" : "Hedef 1 ✓") : "Hedef 1", color: "var(--good)" },
+           { v: T.t2, label: T.t2Hit ? "Hedef 2 ✓" : (T.exit === "trail" ? "Hedef 2 (takip hedefi)" : "Hedef 2"), color: "var(--good)" } ];
 }
 function renderTrack(sym) {
   const box = $("trackBox"); if (!box) return;
@@ -806,21 +892,34 @@ function renderTrack(sym) {
       const e0 = parseFloat(String(ans || "").replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
       const e = isFinite(e0) && e0 > 0 ? e0 : S.entry, sg = ACTIVE_DIR === "long" ? 1 : -1;
       const stop = sg > 0 ? Math.min(S.stop, e - 0.25 * S.R) : Math.max(S.stop, e + 0.25 * S.R);
-      TRACK[sym] = { dir: ACTIVE_DIR, entry: e, stop, t1: S.t1, t2: S.t2, startT: Date.now(), t1Hit: false, t2Hit: false, stopHit: false, be: false };
+      TRACK[sym] = { dir: ACTIVE_DIR, entry: e, stop, t1: S.t1, t2: S.t2, startT: Date.now(), t1Hit: false, t2Hit: false, stopHit: false, be: false,
+        exit: EXIT_MODE, atr0: rows.length ? rows[rows.length - 1].atr : 0 };
       store.set("kta_track", TRACK);
       try { if ("Notification" in window && Notification.permission === "default") Notification.requestPermission(); } catch (e2) {}
       renderTrack(sym); drawCharts(); };
     return;
   }
-  const sg = T.dir === "short" ? -1 : 1;
-  const st = T.stopHit ? `<span class="badge bad">✕ stop oldu</span>` : T.t2Hit ? `<span class="badge good">✓ iki hedef de alındı</span>` : T.t1Hit ? `<span class="badge good">✓ Hedef 1 alındı, stop girişte</span>` : `<span class="badge neutral">● açık</span>`;
+  const sg = T.dir === "short" ? -1 : 1, D = T.dir === "short" ? "SHORT" : "LONG", opp = T.dir === "long" ? "short" : "long";
+  const modeTxt = T.exit === "trail" ? "takipli (trailing)" : "hedefli";
+  const st = T.stopHit ? `<span class="badge bad">✕ stop oldu</span>` : T.t2Hit ? `<span class="badge good">✓ iki hedef de alındı</span>`
+    : T.t1Hit ? (T.exit === "trail" ? `<span class="badge good">✓ H1 — stop takipte</span>` : `<span class="badge good">✓ Hedef 1 alındı, stop girişte</span>`)
+    : T.be ? `<span class="badge good">● açık · stop başa baş</span>` : `<span class="badge neutral">● açık</span>`;
   const pnl = LAST_PRICE ? sg * (LAST_PRICE / T.entry - 1) * 100 : null;
-  box.innerHTML = `<div class="track"><h3>📌 Takipte: <span class="dirtag ${T.dir}">${T.dir === "short" ? "SHORT" : "LONG"}</span> ${sym} ${st}</h3>
-    Giriş <b>${usd(T.entry)}</b> · Stop <b>${usd(T.stop)}</b>${T.be ? " (başa baş)" : ""} · Hedef 1 <b>${usd(T.t1)}</b> · Hedef 2 <b>${usd(T.t2)}</b>` +
+  const revOn = T.oppReady && !T.stopHit && !T.t2Hit;
+  box.innerHTML = `<div class="track"><h3>📌 Takipte: <span class="dirtag ${T.dir}">${D}</span> ${sym} ${st}</h3>
+    Giriş <b>${usd(T.entry)}</b> · Stop <b>${usd(T.stop)}</b>${T.be ? " (başa baş+)" : ""} · Hedef 1 <b>${usd(T.t1)}</b> · ${T.exit === "trail" ? "sonrası ATR takibi" : "Hedef 2 <b>" + usd(T.t2) + "</b>"} · çıkış: <b>${modeTxt}</b>` +
     (pnl != null ? ` · şu an <b>${usd(LAST_PRICE)}</b> (<span class="${pnl >= 0 ? "up" : "dn"}">${pct(pnl, 2)}</span>)` : "") +
+    (revOn ? `<div class="hint" style="color:var(--bad);margin:6px 0"><b>🔄 Ters sinyal HAZIR (${opp === "long" ? "LONG" : "SHORT"}).</b> Önce bu pozu kapat, sonra çevir.</div>` : "") +
     `<div class="hint" style="margin:6px 0">Başlangıç ${new Date(T.startT).toLocaleString("tr-TR")} · sayfa açıkken her güncellemede kontrol edilir.</div>
-    <button class="btn2" id="untrackBtn" type="button">Takibi bırak / pozisyonu kapattım</button></div>`;
+    <div style="display:flex;gap:8px;flex-wrap:wrap">` +
+    (revOn ? `<button class="btn2 primary" id="revBtn" type="button">🔄 Pozu çevir → ${opp === "long" ? "LONG" : "SHORT"}</button>` : "") +
+    `<button class="btn2" id="untrackBtn" type="button">Takibi bırak / pozisyonu kapattım</button></div></div>`;
   $("untrackBtn").onclick = () => { delete TRACK[sym]; store.set("kta_track", TRACK); delete DIR_PICK[sym]; renderPlan(PLAN, sym); drawCharts(); };
+  if ($("revBtn")) $("revBtn").onclick = () => {
+    delete TRACK[sym]; store.set("kta_track", TRACK); DIR_PICK[sym] = opp;
+    renderPlan(PLAN, sym); drawCharts();
+    notify("near", `🔄 ${sym} ters yöne çevrildi`, `Önceki <b>${D}</b> pozisyon kapatıldı sayıldı. Yeni <b>${opp === "long" ? "LONG" : "SHORT"}</b> planı aktif; girince “pozisyona girdim” ile yeniden takip et.`, null);
+  };
 }
 
 /* ---------- uyarı kontrolü (ana panel ve tarama ortak) ---------- */
@@ -838,17 +937,39 @@ function checkAlerts(sym, E, price, R, source) {
     if (source !== "scan" && S.status === "wait" && !TRACK[sym] && S.ratio >= 0.5 && Math.abs(price - S.entry) <= 0.5 * atr)
       notify("near", `🟡 ${sym} ${D} girişine yaklaştı`, `Fiyat ${usd(price)}, giriş ${usd(S.entry)} (${S.entryNote}). Koşullar ${S.metCount}/${S.need.length}.`, `${pk}|near|${bucket}`);
   });
-  const T = TRACK[sym]; if (!T || T.stopHit || T.t2Hit) return;
+  const T = TRACK[sym];
+  // ----- ters sinyal: açık poz varken karşı yön HAZIR -----
+  if (T && !T.stopHit && !T.t2Hit) {
+    const opp = T.dir === "long" ? "short" : "long", OS = E[opp];
+    T.oppReady = OS.status === "ready";
+    if (T.oppReady && !T.revAlert) { T.revAlert = true;
+      notify("stop", `🔄 ${pre}${sym} TERS SİNYAL`, `Açık <b>${T.dir === "long" ? "LONG" : "SHORT"}</b> pozisyonun varken <b>${opp === "long" ? "LONG" : "SHORT"}</b> girişi HAZIR oldu. Plan: <b>önce mevcut pozu kapat</b>, sonra ters yöne geç. Takip kutusundan “Pozu çevir” ile tek tıkla çevir.`, null); }
+    if (!T.oppReady) T.revAlert = false;
+  }
+  if (!T || T.stopHit || T.t2Hit) { store.set("kta_track", TRACK); return; }
   const sg = T.dir === "short" ? -1 : 1, after = R.filter(r => r.t > T.startT);
   const hi = Math.max(price, ...after.map(r => r.h)), lo = Math.min(price, ...after.map(r => r.l));
   const fav = sg > 0 ? hi : lo, adv = sg > 0 ? lo : hi;          // lehte / aleyhte en uç fiyat
-  const D = T.dir === "short" ? "SHORT" : "LONG";
-  if (!T.t1Hit && sg * (fav - T.t1) >= 0) { T.t1Hit = true; T.be = true; T.stop = T.entry;
-    notify("target", `🎯 ${sym} ${D} HEDEF 1 — KÂR AL`, `Fiyat ${usd(T.t1)} seviyesine ulaştı. Plan: pozisyonun <b>yarısını kapat</b>, stopu girişe (${usd(T.entry)}) çek.`, null); }
-  if (T.t1Hit && !T.t2Hit && sg * (fav - T.t2) >= 0) { T.t2Hit = true;
-    notify("target", `🏁 ${sym} ${D} HEDEF 2 — KALANI KAPAT`, `Fiyat ${usd(T.t2)} seviyesine ulaştı. Plan: kalan pozisyonu kapat.`, null); }
+  const atr0 = T.atr0 || L.atr, D = T.dir === "short" ? "SHORT" : "LONG";
+  // ilk hedefe YAKLAŞINCA (varsayılan %70) stopu başa başa çek
+  if (!T.be && sg * (fav - T.entry) >= BE_AT * sg * (T.t1 - T.entry)) { T.be = true;
+    T.stop = sg > 0 ? Math.max(T.stop, T.entry) : Math.min(T.stop, T.entry);
+    notify("near", `🛡️ ${sym} ${D} stop başa başa çekildi`, `Fiyat ilk hedefin %${fmt(BE_AT * 100, 0)}'ine ulaştı. Stop girişe (${usd(T.entry)}) alındı: en kötü ihtimalle başa baş.`, null); }
+  if (!T.t1Hit && sg * (fav - T.t1) >= 0) { T.t1Hit = true; T.be = true;
+    if (T.exit === "trail") { T.stop = sg > 0 ? Math.max(T.stop, T.entry) : Math.min(T.stop, T.entry);
+      notify("target", `🎯 ${sym} ${D} HEDEF 1 — TAKİBE GEÇ`, `Fiyat ${usd(T.t1)}'e ulaştı. Takipli çıkış: pozisyonu <b>kapatma</b>, stop artık en uç tepeyi ${TRAIL_ATR}×ATR geriden izleyecek.`, null); }
+    else { T.stop = T.entry;
+      notify("target", `🎯 ${sym} ${D} HEDEF 1 — KÂR AL`, `Fiyat ${usd(T.t1)}'e ulaştı. Plan: pozisyonun <b>yarısını kapat</b>, stopu girişe (${usd(T.entry)}) çek.`, null); }
+  }
+  // takipli çıkış: hedef 1 sonrası chandelier stop (en uç lehte fiyattan TRAIL_ATR×ATR geri)
+  if (T.exit === "trail" && T.t1Hit && !T.stopHit) {
+    const tStop = fav - sg * TRAIL_ATR * atr0;
+    T.stop = sg > 0 ? Math.max(T.stop, tStop) : Math.min(T.stop, tStop);
+  }
+  if (T.exit !== "trail" && T.t1Hit && !T.t2Hit && sg * (fav - T.t2) >= 0) { T.t2Hit = true;
+    notify("target", `🏁 ${sym} ${D} HEDEF 2 — KALANI KAPAT`, `Fiyat ${usd(T.t2)}'e ulaştı. Plan: kalan pozisyonu kapat.`, null); }
   if (!T.t2Hit && !T.stopHit && sg * (adv - T.stop) <= 0) { T.stopHit = true;
-    notify("stop", `⛔ ${sym} ${D} STOP`, T.be ? `Fiyat giriş seviyesine (${usd(T.stop)}) döndü: kalan pozisyon başa baş kapanır.` : `Fiyat stopa (${usd(T.stop)}) ulaştı. Plan: <b>pozisyonu kapat</b>, zararı büyütme.`, null); }
+    notify("stop", `⛔ ${sym} ${D} ${T.exit === "trail" && T.t1Hit ? "TAKİP STOP" : "STOP"}`, T.be ? `Fiyat stop seviyesine (${usd(T.stop)}) döndü: pozisyon ${T.t1Hit && T.exit === "trail" ? "<b>kârla</b> (takip stopu)" : "başa baş"} kapanır.` : `Fiyat stopa (${usd(T.stop)}) ulaştı. Plan: <b>pozisyonu kapat</b>, zararı büyütme.`, null); }
   store.set("kta_track", TRACK);
 }
 
@@ -862,25 +983,48 @@ const PAPER_MAX_MS = 7 * 24 * 3600e3, CANDLE_MS = 4 * 3600e3;
 let PAPER = store.get("kta_paper", []);
 let PERF_WIN = null;
 
+function paperQual(S, sg, price, thr) {
+  if (S.status === "avoid" || S.ratio < thr - 1e-9) return false;
+  if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) return false;  // fiyat stopun ötesinde ya da hedefi geçmiş
+  return sg * (price - S.stop) >= 0.5 * S.R;                                       // fiyat stopa çok yakınsa R:R bozulur
+}
+function paperOpen(sym, S, d, price, name, regime, now, atr0) {
+  const sg = d === "long" ? 1 : -1, Rk = sg * (price - S.stop);
+  PAPER.push({ id: now + "-" + sym + "-" + d, sym, name: name || sym, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
+    regime, method: METHOD, exit: EXIT_MODE, atr0: atr0 || Rk / 1.5, openT: now, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk,
+    rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk, state: "open", be: false, hi: price, lo: price, last: price, lastT: now, obs: [[now, price]], resR: 0, pnl: 0 });
+  notify("near", `📝 Sanal ${d === "long" ? "LONG" : "SHORT"} açıldı: ${sym}`, `${S.name} · skor %${fmt(S.ratio * 100, 0)} · giriş ${usd(price)}, stop ${usd(S.stop)}, H1 ${usd(S.t1)}.${EXIT_MODE === "trail" ? " Çıkış: ATR takibi." : ""}`, null);
+}
+function paperClose(p, px, t, why) {
+  const sg = p.dir === "long" ? 1 : -1, half = (p.exit !== "trail" && p.state === "t1");
+  const leg = q => sg * (q - p.entry) / p.R, legPct = q => sg * (q / p.entry - 1) * 100;
+  p.state = "closed"; p.exitPx = px; p.exitWhy = why; p.exitT = t;
+  p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(px) : leg(px);
+  p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(px) : legPct(px);
+  const prevState = p.prevState; p.prevState = "closed";
+  if (prevState !== "closed") notify(p.resR > 0 ? "target" : p.resR < 0 ? "stop" : "near", `📝 Sanal ${p.dir === "long" ? "LONG" : "SHORT"} kapandı: ${p.sym}`, `${why} · sonuç <b>${(p.resR >= 0 ? "+" : "") + fmt(p.resR, 2)}R</b> (${pct(p.pnl, 2)}).`, null);
+}
 function paperUpdate(sym, E, R, price, name) {
   if (!R || !R.length || !isFinite(price)) return;
   const now = Date.now();
   // 1) açık işlemleri güncelle
   PAPER.filter(p => p.sym === sym && p.state !== "closed").forEach(p => paperStep(p, R, price, now));
-  // 2) yeni işlem aç
+  // 2) yeni işlem aç / ters sinyalde otomatik çevir
   const thr = +$("paperThr").value;
-  if (thr > 0) ["long", "short"].forEach(d => {
-    const S = E[d], sg = d === "long" ? 1 : -1;
-    if (S.status === "avoid" || S.ratio < thr - 1e-9) return;
-    if (PAPER.some(p => p.sym === sym && p.state !== "closed")) return;      // o coinde (hangi yönde olursa) açık işlem varken yenisi açılmaz
-    if (!(sg * (price - S.stop) > 0) || !(sg * (S.t1 - price) > 0)) return;      // fiyat stopun ötesinde ya da hedefi geçmiş
-    const Rk = sg * (price - S.stop);
-    if (Rk < 0.5 * S.R) return;                                  // fiyat stopa çok yakın: risk/getiri bozulur
-    PAPER.push({ id: now + "-" + sym + "-" + d, sym, name: name || sym, dir: d, key: S.key, setup: S.name, score: S.ratio, label: S.label,
-      regime: E.regime.label, openT: now, entry: price, stop0: S.stop, stop: S.stop, t1: S.t1, t2: S.t2, R: Rk,
-      rr1: sg * (S.t1 - price) / Rk, rr2: sg * (S.t2 - price) / Rk, state: "open", hi: price, lo: price, last: price, lastT: now, obs: [[now, price]], resR: 0, pnl: 0 });
-    notify("near", `📝 Sanal ${d === "long" ? "LONG" : "SHORT"} açıldı: ${sym}`, `${S.name} · skor %${fmt(S.ratio * 100, 0)} · giriş ${usd(price)}, stop ${usd(S.stop)}, H1 ${usd(S.t1)}.`, null);
-  });
+  if (thr > 0) {
+    const atr0 = R[R.length - 1].atr;
+    const cand = ["long", "short"].map(d => ({ d, S: E[d], sg: d === "long" ? 1 : -1 }))
+      .filter(x => paperQual(x.S, x.sg, price, thr)).sort((a, b) => b.S.ratio - a.S.ratio);
+    const openP = PAPER.find(p => p.sym === sym && p.state !== "closed");
+    if (cand.length) {
+      const pick = cand[0];
+      if (!openP) paperOpen(sym, pick.S, pick.d, price, name, E.regime.label, now, atr0);
+      else if (openP.dir !== pick.d) {                           // ters yön nitelikli → otomatik reverse
+        paperClose(openP, price, now, "Ters sinyal");
+        paperOpen(sym, pick.S, pick.d, price, name, E.regime.label, now, atr0);
+      }                                                          // aynı yön zaten açıksa dokunma
+    }
+  }
   store.set("kta_paper", PAPER);
   renderPerfMini(); renderPerf();
 }
@@ -913,39 +1057,47 @@ async function refreshOrphans() {
 }
 
 function paperStep(p, R, price, now) {
-  const sg = p.dir === "long" ? 1 : -1;
+  const sg = p.dir === "long" ? 1 : -1, trail = p.exit === "trail", atr0 = p.atr0 || p.R / 1.5;
   p.hi = Math.max(p.hi, price); p.lo = Math.min(p.lo, price); p.last = price; p.lastT = now;
   p.obs = (p.obs || []).concat([[now, price]]).slice(-400);       // her kontroldeki anlık fiyat (zaman sıralı)
   // başlangıç durumundan, açılıştan SONRA başlayan mumlar + gözlenen uç fiyatlarla yeniden hesapla
-  let state = "open", stop = p.stop0, exit = null;
+  let state = "open", stop = p.stop0, be = false, favExt = p.entry, exit = null;
   // açılıştan SONRA başlayan 4s mumlar + açılış mumunun içi için 5 dk'lık fiyatlar (obs0) + her kontroldeki anlık fiyat
   const bars = R.filter(r => r.t - CANDLE_MS >= p.openT).map(r => ({ h: r.h, l: r.l, t: r.t }))
     .concat((p.obs0 || []).concat(p.obs).filter(([t]) => t >= p.openT).map(([t, px]) => ({ h: px, l: px, t }))).sort((a, b) => a.t - b.t);
   for (const b of bars) {
     const fav = sg > 0 ? b.h : b.l, adv = sg > 0 ? b.l : b.h;
+    favExt = sg > 0 ? Math.max(favExt, fav) : Math.min(favExt, fav);
+    // ilk hedefe YAKLAŞINCA (varsayılan %70) stopu başa başa çek
+    if (!be && sg * (favExt - p.entry) >= BE_AT * sg * (p.t1 - p.entry)) { stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; }
     if (state === "open") {
-      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: "Stop", t: b.t }; break; }
-      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = p.entry; p.t1T = p.t1T || b.t; }
+      if (sg * (adv - stop) <= 0) { exit = { px: stop, why: be ? "Başa baş" : "Stop", t: b.t }; break; }
+      if (sg * (fav - p.t1) >= 0) { state = "t1"; stop = sg > 0 ? Math.max(stop, p.entry) : Math.min(stop, p.entry); be = true; p.t1T = p.t1T || b.t; }
     }
     if (state === "t1") {
-      if (sg * (fav - p.t2) >= 0) { exit = { px: p.t2, why: "Hedef 2", t: b.t }; break; }
-      if (sg * (adv - stop) <= 0 && b.t !== p.t1T) { exit = { px: stop, why: "Başa baş", t: b.t }; break; }
+      if (trail) {                                               // chandelier: en uç lehte fiyattan TRAIL_ATR×ATR geri
+        const tStop = favExt - sg * TRAIL_ATR * atr0;
+        stop = sg > 0 ? Math.max(stop, tStop) : Math.min(stop, tStop);
+        if (sg * (adv - stop) <= 0 && b.t !== p.t1T) { exit = { px: stop, why: "Takip stop", t: b.t }; break; }
+      } else {
+        if (sg * (fav - p.t2) >= 0) { exit = { px: p.t2, why: "Hedef 2", t: b.t }; break; }
+        if (sg * (adv - stop) <= 0 && b.t !== p.t1T) { exit = { px: stop, why: "Başa baş", t: b.t }; break; }
+      }
     }
   }
   if (!exit && now - p.openT > PAPER_MAX_MS) exit = { px: price, why: "Süre doldu (7g)", t: now };
-  p.stop = stop;
-  const leg = px => sg * (px - p.entry) / p.R;                 // R cinsinden
+  p.stop = stop; p.be = be;
+  const half = (!trail && state === "t1");                      // takipli modda pozisyon bölünmez, tamamı trailing stopa kadar koşar
+  const leg = px => sg * (px - p.entry) / p.R;                  // R cinsinden
   const legPct = px => sg * (px / p.entry - 1) * 100;
   if (exit) {
     p.state = "closed"; p.exitPx = exit.px; p.exitWhy = exit.why; p.exitT = exit.t;
-    const half = state === "t1";
     p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(exit.px) : leg(exit.px);
     p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(exit.px) : legPct(exit.px);
     const prevState = p.prevState; p.prevState = "closed";
     if (prevState !== "closed") notify(p.resR > 0 ? "target" : p.resR < 0 ? "stop" : "near", `📝 Sanal ${p.dir === "long" ? "LONG" : "SHORT"} kapandı: ${p.sym}`, `${exit.why} · sonuç <b>${(p.resR >= 0 ? "+" : "") + fmt(p.resR, 2)}R</b> (${pct(p.pnl, 2)}).`, null);
   } else {
     p.state = state;
-    const half = state === "t1";
     p.resR = half ? 0.5 * leg(p.t1) + 0.5 * leg(price) : leg(price);
     p.pnl = half ? 0.5 * legPct(p.t1) + 0.5 * legPct(price) : legPct(price);
     p.prevState = state;
@@ -1031,15 +1183,15 @@ function renderPerf() {
   const verdict = p => p.state !== "closed" ? `<span class="mut">—</span>` : p.resR > 0.01 ? `<span class="ok">✓ Doğru</span>` : p.resR < -0.01 ? `<span class="no">✕ Yanlış</span>` : `<span class="nt">= Başa baş</span>`;
   d.getElementById("t").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Yön</th><th>Kurulum</th><th>Skor</th><th>Giriş</th><th>Stop</th><th>Hedef 1</th><th>Hedef 2</th><th>Son / çıkış</th><th>Durum</th><th>Sonuç R</th><th>K/Z %</th><th>Değerlendirme</th><th>Süre</th></tr></thead><tbody>` +
     (list.length ? list.map(p => `<tr><td>${dtf(p.openT)}</td><td><b>${p.sym}</b></td><td class="${p.dir === "long" ? "L" : "S"}">${p.dir === "long" ? "▲ LONG" : "▼ SHORT"}</td>
-      <td>${p.setup}<br><span class="mut">${p.regime}</span></td><td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td>
+      <td>${p.setup}<br><span class="mut">${p.method === "m2" ? "Analiz 2" : "Analiz 1"} · ${p.exit === "trail" ? "takipli" : "hedefli"} · ${p.regime}</span></td><td>%${fmt(p.score * 100, 0)}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td>
       <td>${fmt(p.t1)}</td><td>${fmt(p.t2)}</td><td>${fmt(p.state === "closed" ? p.exitPx : p.last)}</td><td>${stTag(p)}</td>
       <td class="${p.resR > 0.01 ? "up" : p.resR < -0.01 ? "dn" : ""}">${r(p.resR)}</td><td class="${p.pnl > 0 ? "up" : p.pnl < 0 ? "dn" : ""}">${pct(p.pnl, 2)}</td>
       <td>${verdict(p)}</td><td>${dur(p)}</td></tr>`).join("")
       : `<tr><td colspan="15" class="mut" style="text-align:center;padding:24px">Bu filtrelere uyan kayıt yok. Kayıtlar, ana sayfada bir kurulum eşiği geçtiğinde oluşur.</td></tr>`) + `</tbody>`;
 }
 function perfCSV(d) {
-  const head = ["acilis", "coin", "yon", "kurulum", "rejim", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
-  const lines = perfFiltered(d).map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.setup, p.regime, p.score, p.entry, p.stop0, p.t1, p.t2,
+  const head = ["acilis", "coin", "yon", "kurulum", "rejim", "yontem", "cikis_modu", "skor", "giris", "stop", "hedef1", "hedef2", "son_cikis", "durum", "cikis_nedeni", "sonuc_R", "kz_yuzde"];
+  const lines = perfFiltered(d).map(p => [new Date(p.openT).toISOString(), p.sym, p.dir, p.setup, p.regime, p.method || "m1", p.exit || "target", p.score, p.entry, p.stop0, p.t1, p.t2,
     p.state === "closed" ? p.exitPx : p.last, p.state, p.exitWhy || "", p.resR.toFixed(3), p.pnl.toFixed(3)].map(x => `"${String(x).replace(/"/g, '""')}"`).join(";"));
   const blob = new Blob(["﻿" + head.join(";") + "\n" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
   const a = d.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "sanal-islemler.csv"; d.body.appendChild(a); a.click(); a.remove();
@@ -1166,6 +1318,18 @@ async function run(sym, auto) {
 }
 $("f").addEventListener("submit", e => { e.preventDefault(); run($("sym").value); schedule(); });
 $("every").addEventListener("change", schedule);
+$("method").value = METHOD;
+$("method").addEventListener("change", () => {
+  METHOD = $("method").value; store.set("kta_method", METHOD);
+  Object.keys(DIR_PICK).forEach(k => delete DIR_PICK[k]);
+  if (CUR_SYM) run(CUR_SYM);
+  if (+$("scanEvery").value && !SCANNING) scan();
+});
+$("exitMode").value = EXIT_MODE;
+$("exitMode").addEventListener("change", () => {
+  EXIT_MODE = $("exitMode").value; store.set("kta_exit", EXIT_MODE);
+  if (PLAN && CUR_SYM) renderPlan(PLAN, CUR_SYM);
+});
 $("scanEvery").addEventListener("change", () => { scheduleScan(); if (+$("scanEvery").value && !SCANNING && Date.now() - LAST_SCAN > 5 * 60000) scan(); });
 $("scanNow").addEventListener("click", scan);
 $("wlSort").addEventListener("change", renderWL);

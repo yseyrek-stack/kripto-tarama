@@ -63,7 +63,15 @@ function clean(raw) {
   const m = new Map(); raw.forEach(k => m.set(k[0], k));
   return [...m.values()].filter(k => k[0] - M15 >= FETCH_FROM && k[0] <= Date.now() && k.every(isFinite)).sort((a, b) => a[0] - b[0]);
 }
+const CACHE = path.join(__dirname, ".bt-cache");          // aynı iş akışındaki A4 adımı veriyi tekrar çekmesin
 async function load(sym) {
+  const cf = path.join(CACHE, sym + "-15m.json");
+  if (!MOCK && fs.existsSync(cf)) { try { const j = JSON.parse(fs.readFileSync(cf, "utf8")); if (j.c && j.c.length > 5000) return j; } catch (e) {} }
+  const r = await load0(sym);
+  if (!MOCK && r.c.length > 5000) { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(cf, JSON.stringify(r)); }
+  return r;
+}
+async function load0(sym) {
   if (MOCK) { try { return { src: "mock", c: clean(JSON.parse(fs.readFileSync(path.join(MOCK, sym + "-15m.json"), "utf8"))) }; } catch (e) { return { src: "yok", c: [] }; } }
   try { const c = clean(await fromBitget(sym)); if (c.length > 5000) return { src: "bitget", c }; } catch (e) { console.log(sym, "Bitget alınamadı:", e.message); }
   try { const c = clean(await fromBinance(sym)); if (c.length > 5000) return { src: "binance", c }; } catch (e) { console.log(sym, "Binance alınamadı:", e.message); }
@@ -192,7 +200,7 @@ function stats(c) {
 }
 const by = (L, f) => { const g = {}; L.forEach(p => (g[f(p)] = g[f(p)] || []).push(p)); return Object.fromEntries(Object.entries(g).map(([k, v]) => [k, stats(v)])); };
 
-if (require.main !== module) { module.exports = { simulate, prepare, agg, supertrend }; return; }
+if (require.main !== module) { module.exports = { simulate, prepare, agg, supertrend, ema, atr, load, stats, by, M15, H1, H4, D1 }; return; }
 (async () => {
   const t0 = Date.now(); fs.mkdirSync(OUT, { recursive: true });
   const raw = {};

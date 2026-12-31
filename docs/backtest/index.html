@@ -63,9 +63,10 @@ svg{display:block;width:100%;height:auto}svg text{fill:var(--t2);font-size:11px;
         <li><b>Görülmemiş dönem</b> en önemli sütun: bir kural sadece ayar döneminde iyiyse büyük ihtimalle geçmişe uydurulmuştur.</li>
         <li>Kararlar 4 saatlik mum kapanışlarında verilir (canlı sistem 15 dakikada bir bakar); giriş mum kapanış fiyatından. Fonlama ücreti ve kayma dahil değildir.</li>
         <li><b>A3 komisyonu</b>: piyasa emri gidiş-dönüş %0,12 (Bitget taker %0,06 × 2); limit = girişte maker %0,02 + stop çıkışında taker %0,06 = %0,08. Limit emir sinyal mumu kapanış fiyatına konur, sonraki 2 mumda dolmazsa iptal edilir.</li>
+        <li><b>A4 seçici filtre</b>: 4s ADX ≥ 25 · giriş grafiğinde EMA20/EMA50 yönle uyumlu · Kâr 1'e kadar önünde son 20 adet 4s mumun tepesi/dibi yok · stop olan coinde 24 saat yeni giriş yok · coin başına günde en fazla 1 giriş. A4 komisyonu: giriş ve Kâr 1/Kâr 2 limit (%0,02), stop ve süre çıkışı piyasa (%0,06).</li>
         <li>Coin listesi bugünkü top 10'dur: geçmişte bu listeye giremeyip batan coinler test edilmez (hayatta kalan yanlılığı), bu da sonuçları biraz iyimser gösterebilir.</li>
       </ul>
-      <p><a href="islemler.csv">A1/A2 işlemlerini CSV olarak indir</a> · <a href="islemler-a3.csv">A3 işlemlerini CSV olarak indir</a></p>
+      <p><a href="islemler.csv">A1/A2 işlemlerini CSV olarak indir</a> · <a href="islemler-a3.csv">A3 işlemleri</a> · <a href="islemler-a4.csv">A4 işlemleri</a></p>
     </div>
   </div>
 </main>
@@ -78,7 +79,7 @@ const pf = x => x == null ? "–" : x > 20 ? "20+" : x.toFixed(2);
 const cls = x => x == null ? "" : x > 0 ? "up" : x < 0 ? "dn" : "";
 const day = t => new Date(t).toLocaleDateString("tr-TR", { day: "2-digit", month: "short", year: "numeric" });
 const COLORS = ["#257de0", "#f47230", "#0a8a3a", "#a35bd6", "#d23b3b", "#13a3a3"];
-let RES = null, MTF = null, SEL = null;
+let RES = null, MTF = null, A4 = null, SEL = null;
 
 function statCells(s, extra = true) {
   return `<td>${s.n}</td><td>${s.wr == null ? "–" : "%" + n0(s.wr)}</td><td class="${cls(s.avgR)}">${f(s.avgR)}</td><td class="${cls(s.totR)}">${f(s.totR, 1)}</td>` +
@@ -91,7 +92,8 @@ function render() {
   $("tb").innerHTML = head + "<tbody>" +
     `<tr class="grp"><td colspan="9">Canlıda çalışan kitaplar (2 yöntem × 5 varyant)</td></tr>` + RES.books.filter(b => b.group === "canlı").map(row).join("") +
     `<tr class="grp"><td colspan="9">İyileştirme denemeleri</td></tr>` + RES.books.filter(b => b.group === "deneme").map(row).join("") +
-    (MTF ? `<tr class="grp"><td colspan="9">A3 · çok zaman dilimli — yön: günlük + 4s Supertrend · giriş: 1s / 15dk geri çekilme · başa baş + iz süren stop · en fazla 48 saat</td></tr>` + RES.books.filter(b => b.group === "a3").map(row).join("") : "") + "</tbody>";
+    (MTF ? `<tr class="grp"><td colspan="9">A3 · çok zaman dilimli — yön: günlük + 4s Supertrend · giriş: 1s / 15dk geri çekilme · başa baş + iz süren stop · en fazla 48 saat</td></tr>` + RES.books.filter(b => b.group === "a3").map(row).join("") : "") +
+    (A4 ? `<tr class="grp"><td colspan="9">A4 · Kâr 1 / Kâr 2 — giriş 1s/4s · K1 +1,5R · K2 +3R · +0,75R'de başa baş, sonra 15dk iz (taban giriş) · K1 sonrası stop K1'de · en fazla 96 saat</td></tr>` + RES.books.filter(b => b.group === "a4").map(row).join("") : "") + "</tbody>";
   $("tb").querySelectorAll("tr.bk").forEach(tr => tr.onclick = () => { SEL = tr.dataset.id; render(); });
   chart(); detail();
 }
@@ -125,13 +127,14 @@ function detail() {
   const b = RES.books.find(x => x.id === SEL) || RES.books[0]; SEL = b.id;
   $("dtitle").textContent = "Ayrıntı: " + b.label;
   const s = b.all;
-  $("dk").innerHTML = [[f(s.avgR), "ortalama net R"], [s.wr == null ? "–" : "%" + n0(s.wr), "doğru oranı"], [f(s.avgWin) + " / " + f(s.avgLoss), "ort. kazanç / kayıp (R)"], [f(s.totR - s.grossR, 1) + "R", "komisyonun etkisi"]].concat(s.avgHoldH != null ? [[s.avgHoldH.toFixed(1).replace(".", ",") + " saat", "ortalama pozisyon süresi"]] : [])
+  $("dk").innerHTML = [[f(s.avgR), "ortalama net R"], [s.wr == null ? "–" : "%" + n0(s.wr), "doğru oranı"], [f(s.avgWin) + " / " + f(s.avgLoss), "ort. kazanç / kayıp (R)"], [f(s.totR - s.grossR, 1) + "R", "komisyonun etkisi"]].concat(s.avgHoldH != null ? [[s.avgHoldH.toFixed(1).replace(".", ",") + " saat", "ortalama pozisyon süresi"]] : []).concat(s.perMonth != null ? [[s.perMonth.toFixed(0) + " işlem", "aylık ortalama (tüm coinler)"]] : [])
     .map(([v, t]) => `<div><b>${v}</b><span>${t}</span></div>`).join("");
   tbl("dy", b.byYear, "Yıl"); tbl("dd", b.byDir, "Yön"); tbl("ds", b.bySetup, "Kurulum"); tbl("dc", b.byCoin, "Coin"); tbl("de", b.byExit, "Çıkış");
 }
 Promise.all([fetch("sonuc.json?" + Date.now()).then(r => { if (!r.ok) throw 0; return r.json(); }),
-             fetch("mtf.json?" + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null)])
-  .then(([j, m]) => { RES = j; MTF = m; if (m) RES.books = RES.books.concat(m.books); SEL = "m1|temel"; $("rep").style.display = "block"; render(); })
+             fetch("mtf.json?" + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null),
+             fetch("a4.json?" + Date.now()).then(r => r.ok ? r.json() : null).catch(() => null)])
+  .then(([j, m, a4]) => { RES = j; MTF = m; A4 = a4; if (m) RES.books = RES.books.concat(m.books); if (a4) RES.books = RES.books.concat(a4.books); SEL = "m1|temel"; $("rep").style.display = "block"; render(); })
   .catch(() => { $("empty").style.display = "block"; $("meta").textContent = ""; });
 </script>
 </body>

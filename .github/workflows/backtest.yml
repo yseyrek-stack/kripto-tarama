@@ -1,0 +1,54 @@
+name: backtest
+
+# Elle çalıştırılır: Actions → backtest → Run workflow.
+# Bitget'ten geçmiş 4s mumları çeker, canlı kuralları geçmişte çalıştırır,
+# sonucu docs/backtest/ altına yazar (https://<kullanıcı>.github.io/kripto-tarama/backtest/).
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "Başlangıç tarihi (YYYY-AA-GG)"
+        default: "2024-01-01"
+      split:
+        description: "Görülmemiş dönemin başlangıcı (YYYY-AA-GG)"
+        default: "2026-01-01"
+      fee:
+        description: "Gidiş-dönüş komisyon yüzdesi"
+        default: "0.10"
+      coins:
+        description: "Coinler (virgülle)"
+        default: "BTC,ETH,BNB,XRP,SOL,TRX,DOGE,ZEC,HYPE,XMR"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest
+  cancel-in-progress: true
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Backtest
+        env:
+          BT_START: ${{ github.event.inputs.start }}
+          BT_SPLIT: ${{ github.event.inputs.split }}
+          BT_FEE: ${{ github.event.inputs.fee }}
+          BT_COINS: ${{ github.event.inputs.coins }}
+          PAPER_THR: ${{ vars.PAPER_THR || '1' }}
+        run: node backtest.js
+      - name: Sonuçları kaydet
+        run: |
+          git config user.name  "kripto-tarama-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/backtest
+          if git diff --cached --quiet; then echo "değişiklik yok"; exit 0; fi
+          git commit -q -m "backtest $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && exit 0; sleep 7; done
+          exit 1

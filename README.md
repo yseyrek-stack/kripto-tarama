@@ -33,6 +33,16 @@ Bir coin + yöntem + varyantta açık sanal işlem varken **aynı yön** yeniden
 
 Kurallar `variants.js` dosyasında. Günlük veri 6 saatte bir yenilenir; tüm kullanım ayda ~7.700 CoinGecko isteği (Demo sınırı 10.000).
 
+## Backtest (geçmiş veri testi)
+**Actions → backtest → Run workflow** ile elle çalıştırılır (2–5 dakika). Bitget'ten (erişilemezse Binance'ten) geçmiş 4 saatlik mumları çeker,
+canlı kuralları (`engine.js`, `variants.js` — hiç değiştirilmeden) her mum kapanışında yalnızca o ana kadarki 180 mumu görerek çalıştırır.
+Sonuç: `https://KULLANICI-ADIN.github.io/kripto-tarama/backtest/` (panelin sağ üstündeki bağlantı).
+
+- 2 yöntem × 5 varyant (canlıyla aynı) + iyileştirme denemeleri (A1 kırılımsız, A2 sadece dönüşte giriş, aynı yönde en fazla 3 pozisyon, A2 sadece long)
+- Komisyon düşülür (varsayılan gidiş-dönüş %0,10). Fonlama ve kayma dahil değildir.
+- "Görülmemiş dönem" (varsayılan 2026 başından itibaren) ayrı raporlanır; asıl bakılacak sütun odur.
+- Gelecek verisi kullanılmadığı test edildi: kesim tarihinden sonraki mumlar değiştirildiğinde öncesindeki işlemler birebir aynı kalır.
+
 ## Kurulum (bir kez, ~10 dakika)
 
 ### 1. Repoyu oluştur

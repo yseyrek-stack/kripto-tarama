@@ -31,6 +31,12 @@ jobs:
           PAPER_THR: ${{ vars.PAPER_THR || '1' }}
         run: node run.js
 
+      - name: İleri test (sabit kurallar, Bitget 15dk)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node forward.js
+
       - name: Sonuçları kaydet
         run: |
           git config user.name  "kripto-tarama-bot"

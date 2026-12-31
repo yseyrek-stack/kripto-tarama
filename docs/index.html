@@ -52,6 +52,16 @@ th{background:var(--s2);color:var(--t2);font-weight:600;position:sticky;top:0}th
     <div class="coins" id="coins"></div>
   </div>
 
+  <div class="card" id="fwCard" style="display:none">
+    <h2>İleri test — sabit kurallar (sadece long, 4s giriş)</h2>
+    <p class="hint" id="fwInfo"></p>
+    <div class="tw vt"><table id="fwT"></table></div>
+    <details style="margin-top:10px"><summary class="mut">İşlemler</summary><div class="tw" style="margin-top:8px"><table id="fwL"></table></div></details>
+    <p class="note">Kurallar 1 Ocak 2027'de sabitlendi ve test süresince değiştirilmez. Giriş: günlük + 4s trend yukarıyken 4s grafikte EMA20'ye geri çekilme ve dönüş, sinyal kapanışına limit emir (2 saat geçerli).
+      <b>Kâr 1 / Kâr 2</b>: K1 +1,5R (yarısı), sonra stop K1'de, K2 +3R; K1 öncesi +0,75R'de başa baş ve 5×ATR(15dk) iz. <b>İz süren stop</b>: +1R'de başa baş, sonra 6×ATR(15dk) iz, hedef yok.
+      En fazla 96 saat, aynı anda en fazla 3 pozisyon. Net sonuçtan komisyon ve tahmini fonlama düşülür. "Backtest beklentisi" aynı kuralların 2024–2026 sonucudur.</p>
+  </div>
+
   <div class="card">
     <h2>Sinyal performansı — sanal işlemler</h2>
     <p class="hint" id="thrInfo"></p>
@@ -87,7 +97,32 @@ async function load() {
   try {
     const [a, b] = await Promise.all([fetch("data/latest.json?" + Date.now()).then(x => x.json()), fetch("data/paper.json?" + Date.now()).then(x => x.json()).catch(() => [])]);
     LATEST = a; PAPER = b; render();
+    Promise.all([fetch("data/ileri.json?" + Date.now()).then(x => x.ok ? x.json() : null).catch(() => null),
+                 fetch("backtest/a4.json?" + Date.now()).then(x => x.ok ? x.json() : null).catch(() => null)]).then(([f, bt]) => renderFwd(f, bt));
   } catch (e) { $("upd").textContent = "Veri henüz yok — ilk tarama çalıştıktan sonra burada görünecek."; }
+}
+function renderFwd(F, BT) {
+  if (!F || !F.books) return;
+  $("fwCard").style.display = "block";
+  const days = Math.max(0, (Date.now() - F.start) / 86400e3);
+  $("fwInfo").textContent = Date.now() < F.start ? `Başlangıç: ${new Date(F.start).toLocaleDateString("tr-TR")}` :
+    `Başlangıç ${new Date(F.start).toLocaleDateString("tr-TR")} · ${fmt(days, 0)} gündür çalışıyor · son güncelleme ${new Date(F.updated).toLocaleString("tr-TR")} · hedef: en az 2–3 ay ve 40+ kapanmış işlem`;
+  const names = { k1k2: "Kâr 1 / Kâr 2", iz: "İz süren stop (hedefsiz)" };
+  const ref = id => BT && (BT.books || []).find(b => b.id === "ileri|" + id);
+  $("fwT").innerHTML = `<thead><tr><th>Kitap</th><th>Kapalı</th><th>Açık</th><th>Bekleyen emir</th><th>Doğru</th><th>Ort. net R</th><th>Toplam net R</th><th>Backtest beklentisi</th></tr></thead><tbody>` +
+    Object.keys(names).map(id => { const b = F.books[id] || { trades: [], pos: {}, pend: {} }, c = b.trades, w = c.filter(p => p.netR > 0).length, tot = c.reduce((x, p) => x + p.netR, 0), rb = ref(id);
+      return `<tr><td>${names[id]}</td><td>${c.length}</td><td>${Object.keys(b.pos).length}</td><td>${Object.keys(b.pend).length}</td><td>${c.length ? "%" + fmt(w / c.length * 100, 0) : "–"}</td>
+        <td class="${tot > 0 ? "up" : tot < 0 ? "dn" : ""}">${c.length ? r(tot / c.length) : "–"}</td><td class="${tot > 0 ? "up" : tot < 0 ? "dn" : ""}">${c.length ? r(tot) : "–"}</td>
+        <td>${rb ? r(rb.all.avgR) + ` <span class="mut">(${rb.all.n} işlem, %${fmt(rb.all.wr, 0)})</span>` : '<span class="mut">backtest henüz çalışmadı</span>'}</td></tr>`; }).join("") + "</tbody>";
+  const rows = Object.keys(names).flatMap(id => { const b = F.books[id] || { trades: [], pos: {} };
+    return b.trades.map(p => ({ ...p, book: id, st: "Kapalı · " + p.exitWhy })).concat(Object.values(b.pos).map(p => ({ ...p, book: id, st: p.k1 ? "Açık · K1 alındı" : p.be ? "Açık · başa başta" : "Açık" }))); })
+    .sort((a, b) => b.openT - a.openT);
+  const dt = t => new Date(t).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  $("fwL").innerHTML = `<thead><tr><th>Açılış</th><th>Coin</th><th>Kitap</th><th>Giriş</th><th>Stop</th><th>K1</th><th>K2</th><th>Çıkış</th><th>Durum</th><th>Net R</th></tr></thead><tbody>` +
+    (rows.length ? rows.map(p => `<tr><td>${dt(p.openT)}</td><td><b>${p.sym}</b></td><td>${names[p.book]}</td><td>${fmt(p.entry)}</td><td>${fmt(p.stop0)}${p.stop !== p.stop0 ? `<br><span class="mut">→ ${fmt(p.stop)}</span>` : ""}</td>
+      <td>${p.book === "k1k2" ? fmt(p.t1) : "–"}</td><td>${p.book === "k1k2" ? fmt(p.t2) : "–"}</td><td>${p.exitPx != null ? fmt(p.exitPx) : "–"}</td><td>${p.st}</td>
+      <td class="${(p.netR || 0) > 0 ? "up" : (p.netR || 0) < 0 ? "dn" : ""}">${p.netR != null ? r(p.netR) : "–"}</td></tr>`).join("")
+      : `<tr><td colspan="10" class="mut" style="text-align:center;padding:16px">Henüz işlem yok.</td></tr>`) + "</tbody>";
 }
 function render() {
   const age = (Date.now() - LATEST.updated) / 60000;

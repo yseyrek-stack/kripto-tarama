@@ -69,6 +69,7 @@ function prepare(c15, tf) {
 
 function simulate(D, combo) {
   const { tf, strict, partial, trailK } = combo, expireBars = tf === "1h" ? 4 : 8;
+  const k1k2 = combo.k1k2 !== false, beTrig = combo.beTrig || BE_TRIG, longOnly = !!combo.longOnly;
   const syms = Object.keys(D), pos = {}, pend = {}, lastStop = {}, lastDay = {}, trades = [];
   const times = [...new Set(syms.flatMap(s => D[s].t))].sort((a, b) => a - b);
   const ptr = Object.fromEntries(syms.map(s => [s, 0]));
@@ -112,10 +113,10 @@ function simulate(D, combo) {
         finish(s, px, t, p.k1 ? "Kâr 1 sonrası stop" : p.be ? (sg * (p.stop - p.entry) > 1e-12 ? "İz süren stop" : "Başa baş") : "Stop", TAKER);
       } else {
         if (!p.k1) {
-          if (sg * (fav - p.t1) >= 0) { p.k1 = true; p.k1T = t; p.stop = p.t1; }
+          if (k1k2 && sg * (fav - p.t1) >= 0) { p.k1 = true; p.k1T = t; p.stop = p.t1; }
           else {
             if (sg * (fav - p.ext) > 0) p.ext = fav;
-            if (!p.be && sg * (p.ext - p.entry) >= BE_TRIG * p.R) { p.be = true; if (sg * (p.entry - p.stop) > 0) p.stop = p.entry; }
+            if (!p.be && sg * (p.ext - p.entry) >= beTrig * p.R) { p.be = true; if (sg * (p.entry - p.stop) > 0) p.stop = p.entry; }
             if (p.be) { const tr = p.ext - sg * trailK * A; if (sg * (tr - p.stop) > 0) p.stop = tr; }
           }
         }
@@ -125,6 +126,7 @@ function simulate(D, combo) {
     }
     // 3) yeni sinyal (giriş grafiğinin mum kapanışında)
     const g = C.sig.get(t);
+    if (g && longOnly && g.dir !== 1) continue;
     if (g && !pos[s] && !pend[s] && busy(g.dir) < CAP) {
       if (strict && (!g.strict || (lastStop[s] && t - lastStop[s] < COOLDOWN) || lastDay[s] === Math.floor(t / D1))) continue;
       pend[s] = { dir: g.dir, stop: g.stop, px: g.px, expire: j + expireBars, strict: g.strict };
@@ -149,15 +151,20 @@ if (require.main !== module) { module.exports = { simulate, prepare, adx }; retu
   console.log(`Sinyaller hazır (${((Date.now() - t0) / 1000).toFixed(0)} sn)`);
   const months = (Date.now() - START) / (30.44 * D1);
   const books = [], csv = [];
-  for (const tf of ["1h", "4h"]) for (const strict of [false, true]) for (const partial of [true, false]) for (const trailK of [3, 5]) {
-    const combo = { tf, strict, partial, trailK };
+  const COMBOS = [];
+  for (const tf of ["1h", "4h"]) for (const strict of [false, true]) for (const partial of [true, false]) for (const trailK of [3, 5]) COMBOS.push({ tf, strict, partial, trailK });
+  // İleri test (canlıda 1 Ocak 2027'den itibaren sabit kurallarla çalışan iki kitap) için geçmişteki beklenen değerler
+  COMBOS.push({ tf: "4h", strict: false, partial: true, trailK: 5, longOnly: true, ref: "k1k2" }, { tf: "4h", strict: false, partial: false, trailK: 6, longOnly: true, k1k2: false, beTrig: 1, ref: "iz" });
+  for (const combo of COMBOS) {
+    const { tf, strict, partial, trailK } = combo;
     const D = Object.fromEntries(Object.keys(base).map(s => [s, { ...base[s], sig: sigs[tf][s] }]));
     const T = simulate(D, combo).filter(p => p.openT >= START);
-    const id = `a4|${tf}|${strict ? "secici" : "temel"}|${partial ? "yari" : "tam"}|tr${trailK}`;
-    const label = `A4 · ${tf === "1h" ? "1s" : "4s"} giriş · ${strict ? "seçici" : "temel"} · K1'de ${partial ? "yarısı" : "kapatma yok"} · iz ${trailK} ATR`;
+    const id = combo.ref ? `ileri|${combo.ref}` : `a4|${tf}|${strict ? "secici" : "temel"}|${partial ? "yari" : "tam"}|tr${trailK}`;
+    const label = combo.ref === "k1k2" ? "İleri test referansı · sadece long · Kâr 1 / Kâr 2" : combo.ref === "iz" ? "İleri test referansı · sadece long · iz süren stop (hedefsiz)"
+      : `A4 · ${tf === "1h" ? "1s" : "4s"} giriş · ${strict ? "seçici" : "temel"} · K1'de ${partial ? "yarısı" : "kapatma yok"} · iz ${trailK} ATR`;
     const monthly = {}; T.forEach(p => { const k = new Date(p.exitT).toISOString().slice(0, 7); monthly[k] = (monthly[k] || 0) + p.netR; });
     const all = X.stats(T); all.perMonth = T.length / months;
-    books.push({ id, label, group: "a4", combo, all, ins: X.stats(T.filter(p => p.openT < SPLIT)), oos: X.stats(T.filter(p => p.openT >= SPLIT)),
+    books.push({ id, label, group: combo.ref ? "ileri" : "a4", combo, all, ins: X.stats(T.filter(p => p.openT < SPLIT)), oos: X.stats(T.filter(p => p.openT >= SPLIT)),
       byYear: X.by(T, p => new Date(p.openT).getUTCFullYear()), byDir: X.by(T, p => p.dir === 1 ? "long" : "short"), bySetup: { "Geri çekilme + dönüş": X.stats(T) },
       byCoin: X.by(T, p => p.sym), byExit: X.by(T, p => p.exitWhy), monthly });
     T.forEach(p => csv.push([id, p.sym, p.dir === 1 ? "long" : "short", new Date(p.openT).toISOString().slice(0, 16), +p.entry.toPrecision(6), +p.stop0.toPrecision(6),

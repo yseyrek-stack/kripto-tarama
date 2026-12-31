@@ -33,6 +33,12 @@ Bir coin + yöntem + varyantta açık sanal işlem varken **aynı yön** yeniden
 
 Kurallar `variants.js` dosyasında. Günlük veri 6 saatte bir yenilenir; tüm kullanım ayda ~7.700 CoinGecko isteği (Demo sınırı 10.000).
 
+## İleri test (1 Ocak 2027'den itibaren)
+`forward.js` her taramada çalışır ve kuralları **sabitlenmiş** iki kitabı Bitget'in 15dk/4s mumlarıyla canlı veride sanal olarak işletir
+(sadece long, 4s geri çekilme girişi; "Kâr 1 / Kâr 2" ve "İz süren stop" yönetimleri). Kurallar 2-3 ay boyunca değiştirilmez;
+sonuçlar panelde, `backtest_a4.js`'teki aynı kuralların geçmiş sonucuyla ("İleri test referansı") yan yana gösterilir.
+Backtest motoruyla birebir aynı işlemleri ürettiği sahte veride doğrulandı.
+
 ## Backtest (geçmiş veri testi)
 **Actions → backtest → Run workflow** ile elle çalıştırılır (2–5 dakika). Bitget'ten (erişilemezse Binance'ten) geçmiş 4 saatlik mumları çeker,
 canlı kuralları (`engine.js`, `variants.js` — hiç değiştirilmeden) her mum kapanışında yalnızca o ana kadarki 180 mumu görerek çalıştırır.
@@ -100,6 +106,7 @@ variants.js                    strateji varyantları (filtreler, iz süren stop,
 backtest.js                    geçmiş veri testi (Actions → backtest)
 backtest_mtf.js                A3 çok zaman dilimli geçmiş veri testi
 backtest_a4.js                 A4 Kâr 1/Kâr 2 + seçici giriş testi
+forward.js                     ileri test: sabit kurallı iki kitap, her taramada (docs/data/ileri.json)
 run.js                         tarama + sanal işlem + Telegram
 .github/workflows/tarama.yml   15 dakikalık zamanlama
 docs/index.html                panel (GitHub Pages)

@@ -29,7 +29,7 @@ concurrency:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +43,12 @@ jobs:
           BT_COINS: ${{ github.event.inputs.coins }}
           PAPER_THR: ${{ vars.PAPER_THR || '1' }}
         run: node backtest.js
+      - name: A3 · çok zaman dilimli backtest (15dk veri, 10-20 dk sürer)
+        env:
+          BT_START: ${{ github.event.inputs.start }}
+          BT_SPLIT: ${{ github.event.inputs.split }}
+          BT_COINS: ${{ github.event.inputs.coins }}
+        run: node --max-old-space-size=6144 backtest_mtf.js
       - name: Sonuçları kaydet
         run: |
           git config user.name  "kripto-tarama-bot"

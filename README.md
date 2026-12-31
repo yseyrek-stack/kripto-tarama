@@ -41,6 +41,7 @@ Sonuç: `https://KULLANICI-ADIN.github.io/kripto-tarama/backtest/` (panelin sağ
 - 2 yöntem × 5 varyant (canlıyla aynı) + iyileştirme denemeleri (A1 kırılımsız, A2 sadece dönüşte giriş, aynı yönde en fazla 3 pozisyon, A2 sadece long)
 - Komisyon düşülür (varsayılan gidiş-dönüş %0,10). Fonlama ve kayma dahil değildir.
 - "Görülmemiş dönem" (varsayılan 2026 başından itibaren) ayrı raporlanır; asıl bakılacak sütun odur.
+- **A3 · çok zaman dilimli** (`backtest_mtf.js`): yön günlük + 4s Supertrend'den, giriş 1s veya 15dk'lık geri çekilme + dönüşten; +0,75R/+1R'de stop girişe, sonra 2/3 ATR iz süren stop, en fazla 48 saat; piyasa ve limit emir komisyonlarıyla 16 kombinasyon.
 - Gelecek verisi kullanılmadığı test edildi: kesim tarihinden sonraki mumlar değiştirildiğinde öncesindeki işlemler birebir aynı kalır.
 
 ## Kurulum (bir kez, ~10 dakika)
@@ -95,6 +96,8 @@ Bir-iki dakika sonra panelde veri görünür. Sonrasında her 15 dakikada kendil
 ```
 engine.js                      analiz motoru — Analiz 1 (rejim) + Analiz 2 (supertrend); kripto-analiz.html ile AYNI kod
 variants.js                    strateji varyantları (filtreler, iz süren stop, yaklaşınca başa baş)
+backtest.js                    geçmiş veri testi (Actions → backtest)
+backtest_mtf.js                A3 çok zaman dilimli geçmiş veri testi
 run.js                         tarama + sanal işlem + Telegram
 .github/workflows/tarama.yml   15 dakikalık zamanlama
 docs/index.html                panel (GitHub Pages)
